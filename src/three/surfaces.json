@@ -1,0 +1,83 @@
+{
+ "feet": {
+  "painted_plaster_wall": 6.56,
+  "stacked_stone_wall": 6.56,
+  "coral_stone_wall": 6.56,
+  "granite_tile": 7.55,
+  "wood_plank_wall": 3.28,
+  "oak_wood_planks": 3.94,
+  "laminate_floor_02": 5.58,
+  "wood_floor_deck": 5.91,
+  "marble_01": 4.92,
+  "brushed_concrete": 8.2,
+  "asphalt_02": 9.84,
+  "concrete_pavers": 6.3,
+  "patio_tiles": 7.05,
+  "leafy_grass": 6.56,
+  "clay_roof_tiles_02": 8.2,
+  "roof_slates_02": 9.84,
+  "red_brick_03": 3.28,
+  "aerial_beach_01": 29.53,
+  "rough_linen": 0.89,
+  "oak_veneer_01": 6.0,
+  "walnut_veneer": 5.91
+ },
+ "sky": {
+  "morning": {
+   "u": 0.5986,
+   "el": 20.7,
+   "horizon": [
+    0.747,
+    0.769,
+    0.777
+   ],
+   "zenith": [
+    0.351,
+    0.45,
+    0.591
+   ]
+  },
+  "midday": {
+   "u": 0.5928,
+   "el": 48.5,
+   "horizon": [
+    0.615,
+    0.635,
+    0.695
+   ],
+   "zenith": [
+    0.547,
+    0.594,
+    0.699
+   ]
+  },
+  "dusk": {
+   "u": 0.6455,
+   "el": 7.0,
+   "horizon": [
+    0.598,
+    0.553,
+    0.542
+   ],
+   "zenith": [
+    0.55,
+    0.574,
+    0.704
+   ]
+  },
+  "night": {
+   "u": 0.5977,
+   "el": 14.8,
+   "horizon": [
+    0.602,
+    0.674,
+    0.712
+   ],
+   "zenith": [
+    0.195,
+    0.315,
+    0.452
+   ]
+  }
+ }
+}

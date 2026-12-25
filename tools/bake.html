@@ -1,0 +1,7 @@
+<!doctype html><title>Texture bake</title><script type="module">
+import { buildTextures, leafTexture } from './textures.js';
+const url = (c, q) => c.toDataURL('image/webp', q), T = buildTextures(), out = {}; window.FEET = {};
+for (const k in T) { out[k] = url(T[k].map, 0.82); out[`${k}-b`] = url(T[k].bump, 0.8); FEET[k] = T[k].feet; }
+for (const k of ['leaf', 'palm']) out[k] = url(leafTexture(k), 0.9);
+window.OUT = out;
+</script>

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#12291f" />
+  <title>Aangan | Walk through your bungalow before it is built</title>
+  <meta name="description" content="Five bungalow designs for city, sea, farm and hill plots. Watch each one being built in 3D, walk through every room, change its facing and check its Vaastu." />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <a class="skip" href="#collection">Skip to the homes</a>
+  <div id="loader" role="status"><video id="film" muted playsinline preload="auto" disablepictureinpicture tabindex="-1"></video><p>Preparing the 3D model</p></div>
+  <div id="titles" aria-hidden="true"><p class="t1"><b data-brand></b><span>A gated community of bungalows</span></p><p class="t2"><b id="tHome"></b><span id="tFacts"></span></p></div>
+  <div id="bars" aria-hidden="true"></div><div id="progress" aria-hidden="true"></div>
+  <button id="skipFilm" class="btn small ghost" type="button" hidden>Skip the film</button>
+  <canvas id="stage" aria-label="3D model of the home"></canvas>
+  <canvas id="reel" aria-hidden="true"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+  <div id="spot" aria-hidden="true"></div>
+
+  <header id="top">
+    <a class="brand" href="#hero" data-brand></a>
+    <nav aria-label="Sections"><a href="#land">The story</a><a href="#interiors">Interiors</a><a href="#explore">Floors</a><a href="#facing">Facing</a><a href="#vaastu">Vaastu</a><a href="#walls">Walls</a><a href="#society">Community</a><a href="#collection">All homes</a></nav>
+    <details class="menu"><summary>Menu</summary><div><a href="#land">The story</a><a href="#interiors">Interiors</a><a href="#explore">Floors</a><a href="#facing">Facing</a><a href="#vaastu">Vaastu</a><a href="#walls">Walls</a><a href="#society">Community</a><a href="#collection">All homes</a></div></details>
+    <button class="btn small" data-walk type="button">Walk inside</button>
+  </header>
+
+  <main>
+    <section id="hero" class="scene" data-len="1.25"><div class="pin"><div class="hero">
+      <div class="title">
+        <p class="eyebrow" id="heroName"></p>
+        <h1><span><i>Walk through</i></span> <span><i>your home</i></span> <span><i>before it is built</i></span></h1>
+      </div>
+      <div class="about">
+        <p id="heroLine" aria-live="polite"></p>
+        <div class="row"><button class="btn" data-walk type="button">Walk inside</button><a class="btn ghost" href="#land">Watch it being built</a></div>
+        <p class="more"><button type="button" id="replay" class="link">Replay the film</button><a href="#collection" class="link">One of five homes. See them all</a></p>
+      </div>
+    </div>
+    <p class="cue" aria-hidden="true">Scroll</p></div></section>
+
+    <section id="land" class="scene chapter" data-len="1.8"><div class="pin"><div class="say"><span class="num" aria-hidden="true"></span><h2>First, the land</h2><p data-story="land"></p></div></div></section>
+    <section id="plan" class="scene chapter" data-len="2.3"><div class="pin"><div class="say"><span class="num" aria-hidden="true"></span><h2>Then a plan is drawn</h2><p data-story="plan"></p></div></div></section>
+    <section id="walls-rise" class="scene chapter" data-len="1.7"><div class="pin"><div class="say"><span class="num" aria-hidden="true"></span><h2>The walls go up</h2><p>The plinth lifts the home a foot and a half above the garden. Nine-inch outer walls follow, then the lighter walls between rooms.</p></div></div></section>
+    <section id="first" class="scene chapter" data-len="1.7"><div class="pin"><div class="say"><span class="num" aria-hidden="true"></span><h2 id="upTitle"></h2><p data-story="up"></p></div></div></section>
+    <section id="elevation" class="scene chapter" data-len="1.9"><div class="pin"><div class="say"><span class="num" aria-hidden="true"></span><h2>And then it is a home</h2><p data-story="skin"></p></div></div></section>
+    <section id="enter" class="scene chapter" data-len="3.2"><div class="pin"><div class="say"><span class="num" aria-hidden="true"></span><h2>Now walk in</h2><p>Through the gate, up the drive and in at the front door. Keep scrolling and you are walking.</p></div></div></section>
+
+    <section id="interiors" class="scene tool" data-len="1.8"><div class="pin"><div class="panel">
+      <h2>Stand inside it</h2><p class="hint">This is the view at eye level. Drag to look around, click the floor to step there.</p>
+      <button class="btn wide" data-walk="here" type="button">Walk through the whole home</button>
+      <div id="inRooms"></div>
+      <h3>Finishes</h3><div class="finishes" role="group" aria-label="Finishes"></div>
+      <h3>Time of day</h3><div class="seg" data-time role="group" aria-label="Time of day"></div>
+    </div></div></section>
+
+    <section id="exploded" class="scene chapter" data-len="1.7"><div class="pin"><div class="say"><span class="num" aria-hidden="true"></span><h2>Nothing hidden inside</h2><p>Lift the roof and the floors away, and the whole layout reads at once.</p></div></div></section>
+
+    <section id="explore" class="scene tool" data-len="1.8"><div class="pin"><div class="panel">
+      <h2>Every floor, every room</h2><p class="hint">Drag to turn the home. Pick a floor, then a room.</p>
+      <div class="seg" id="floors" role="group" aria-label="Floor"></div>
+      <div id="roomCard" class="roomCard" aria-live="polite"></div>
+      <div id="roomList" class="chips"></div>
+      <h3>Time of day</h3><div class="seg" data-time role="group" aria-label="Time of day"></div>
+    </div></div></section>
+
+    <section id="facing" class="scene tool" data-len="1.8"><div class="pin"><div class="panel">
+      <h2>Which way does your plot face?</h2><p class="hint">Each facing has its own plan. Rooms, walls and columns move so the home still works.</p>
+      <div class="facing"><div class="compass" id="compass" role="group" aria-label="Facing"></div><div id="facingPlan" class="miniPlan"></div></div>
+      <div id="changes" aria-live="polite"></div>
+    </div></div></section>
+
+    <section id="vaastu" class="scene tool" data-len="1.8"><div class="pin"><div class="panel">
+      <h2>Vaastu, room by room</h2><p id="vsum" class="hint" aria-live="polite"></p>
+      <div class="seg" id="vfloor" role="group" aria-label="Floor"><button data-v="ground">Ground floor</button><button data-v="first">First floor</button></div>
+      <ul id="vlist"></ul>
+      <p class="fine">Traditions differ between regions and consultants. Treat this as a clear starting point, and have your own consultant confirm it.</p>
+    </div></div></section>
+
+    <section id="walls" class="scene tool" data-len="1.8"><div class="pin"><div class="panel">
+      <h2>What is inside the walls</h2>
+      <div class="seg" id="wmode" role="group" aria-label="View"><button data-v="wall">Wall layers</button><button data-v="frame">Structural frame</button></div>
+      <div id="wallBody"></div>
+      <p class="fine">Sample specification. Column positions and sizes are indicative, and your structural engineer finalises them.</p>
+    </div></div></section>
+
+    <section id="society" class="scene tool" data-len="1.8"><div class="pin"><div class="panel">
+      <h2 id="socTitle"></h2><p class="hint" id="socText"></p><ul id="socList"></ul>
+      <p class="fine">Sample master plan. Drag to turn it.</p>
+    </div></div></section>
+
+    <section id="collection"><div class="intro"><h2>Five homes, each drawn for its land</h2><p>A plot by the sea needs a different house from a plot in the city. Pick the setting closest to yours, and the whole page changes to that home.</p></div><div id="cards"></div></section>
+
+    <section id="visit"><div class="wrap">
+      <div><h2>Come and see the land</h2><p>Tell us which home and which facing you have in mind. We will bring that plan to the visit.</p>
+        <table id="spec"><caption></caption><tbody></tbody></table></div>
+      <form id="form" novalidate>
+        <label>Your name<input name="name" autocomplete="name" required /></label>
+        <label>Mobile number<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required /></label>
+        <label>Home<select name="home"></select></label>
+        <div class="two"><label>Plot facing<select name="facing"><option value="N">North</option><option value="E">East</option><option value="S">South</option><option value="W">West</option><option value="">Not sure yet</option></select></label>
+        <label>Preferred day<input name="day" type="date" /></label></div>
+        <label>Anything we should know<textarea name="note" rows="3"></textarea></label>
+        <button class="btn" type="submit">Request a site visit</button><p id="formMsg" role="status"></p>
+      </form></div>
+      <footer><p data-brand></p><p id="contact"></p><p id="rera"></p><p>The homes shown are sample designs. Images are computer generated, and furniture and planting are for illustration only.</p></footer>
+    </section>
+  </main>
+  <div id="zoom"><button aria-label="Zoom in" data-z="0.85">+</button><button aria-label="Zoom out" data-z="1.18">&minus;</button></div>
+
+  <div id="walk" role="dialog" aria-modal="true" aria-label="Walk through the home" hidden>
+    <div class="where"><b id="wName"></b><span id="wSize"></span></div>
+    <button id="wOut" class="btn small" type="button">Leave the walk</button>
+    <aside><div class="seg" id="wFloors" role="group" aria-label="Floor"></div><div id="wMap" class="miniPlan"></div><button id="wList" type="button" aria-expanded="false">Rooms</button><div id="wRooms"></div></aside>
+    <p id="wHint"></p>
+    <div class="wBar"><button id="wTour" class="btn small" type="button">Guided tour</button><label>Light<select id="wTime"></select></label><label>Finish<select id="wFinish"></select></label></div>
+    <button id="wGo" type="button" aria-label="Hold to walk forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l7 8h-4.5v8h-5v-8H5z"/></svg></button>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

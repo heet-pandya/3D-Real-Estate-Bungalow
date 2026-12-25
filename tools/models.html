@@ -1,0 +1,9 @@
+<!doctype html><title>Model check</title><style>body{margin:0;background:#dde}canvas{display:block}</style><script type="module">
+// Every web-sized model in a row, 6 ft apart, seen from the +z side. A red bar marks +z, so a piece whose front is towards you faces +z.
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const ids = new URLSearchParams(location.search).get('ids').split(','), r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); document.body.append(r.domElement);
+const s = new THREE.Scene(); s.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 2.2)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(3, 8, 6); s.add(d);
+const cols = Math.ceil(ids.length / 2), c = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 500); 
+await Promise.all(ids.map(async (id, i) => { const g = await new GLTFLoader().loadAsync(`/models/${id}/m.gltf`); g.scene.traverse((o) => { if (o.material?.userData?.skip || o.material?.extras?.skip) o.visible = false; }); const x = ((i % cols) - (cols - 1) / 2) * (+new URLSearchParams(location.search).get("gap") || 2.2), z = Math.floor(i / cols) * -3.2; g.scene.position.set(x, 0, z); s.add(g.scene); const bar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.7), new THREE.MeshBasicMaterial({ color: 0xff0000 })); bar.position.set(x, 0.01, z + 1.0); s.add(bar); }));
+const g = new THREE.GridHelper(40, 40, 0x888888, 0xbbbbbb); s.add(g); c.position.set(0, +new URLSearchParams(location.search).get("h") || 4.2, (+new URLSearchParams(location.search).get("d") || 9.5) + cols * 0.55); c.lookAt(0, 0.5, -1.6); r.render(s, c); window.DONE = true;
+</script>
