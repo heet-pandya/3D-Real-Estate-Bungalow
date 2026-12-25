@@ -86,7 +86,7 @@ if '--rooms' in argv:
         for l in ls: l.color = (1.0, 0.83, 0.64)  # indoors the eye gets used to lamplight and sees it nearly white
     STILLS = '--stills' in argv; VIEW = {f['key']: f['view'] for f in FRAMES_LIST}  # --stills: one ordinary photograph of each room instead
     if not STILLS: cam.type = 'PANO'; cam.panorama_type = 'EQUIRECTANGULAR'; cob.rotation_euler = (math.pi / 2, 0, 0)
-    cam.shift_x = cam.shift_y = 0; vs = scene.view_settings; vs.view_transform = 'AgX'; vs.look = 'AgX - Medium High Contrast'; cy.adaptive_threshold = opt('--noise', 0.035); cy.max_bounces = 6; cy.transparent_max_bounces = 12
+    cam.shift_x = cam.shift_y = 0; vs = scene.view_settings; vs.view_transform = 'AgX'; vs.look = 'AgX - Medium High Contrast'; cy.adaptive_threshold = opt('--noise', 0.035); cy.max_bounces = opt('--bounces', 6); cy.transparent_max_bounces = 12
     def shoot(file, pct, n, fmt): rd.resolution_percentage = pct; cy.samples = n; ims.file_format = fmt; ims.color_mode = 'RGB'; ims.color_depth = '16' if fmt == 'OPEN_EXR' else '8'; rd.filepath = file; bpy.ops.render.render(write_still=True)
     pick = argv[argv.index('--only') + 1].split(',') if '--only' in argv else None
     for key_ in ['out:gate', *ROOMS]:

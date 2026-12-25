@@ -14,7 +14,7 @@ def shots(h, f):
 def blender(script, args, log): return subprocess.run([BLENDER, '-b', '--factory-startup', '-P', f'tools/{script}.py', '--', *args], stdout=open(f'assets-src/{log}.log', 'a'), stderr=subprocess.STDOUT).returncode
 def evening(h, shape):
     d = f'assets-src/evening/{h}-{shape}'; v = V[h]
-    return f'{h} evening {shape}', lambda: have(d + '/frames') >= 180, lambda: blender('evening', [f'assets-src/export/{h}-rooms.json', d, '--cam', v[shape], '--size', '1920x1080' if shape == 'wide' else '864x1536', *v['more'], '--reach-city', '230', '--woods', '100', '--woods0', '130', '--woods1', '320', '--grass', '14', '--reach', '90', '--fade', '170', '--samples', '88' if shape == 'wide' else '72'], f'evening-{h}-{shape}')
+    return f'{h} evening {shape}', lambda: have(d + '/frames') >= 180, lambda: blender('evening', [f'assets-src/export/{h}-rooms.json', d, '--cam', v[shape], '--size', '1920x1080' if shape == 'wide' else '864x1536', *v['more'], '--reach-city', '230', '--woods', '100', '--woods0', '130', '--woods1', '320', '--grass', '14', '--reach', '90', '--fade', '170', '--samples', '88' if shape == 'wide' else '56'], f'evening-{h}-{shape}')
 def mask(h, shape):
     d = f'assets-src/evening/{h}-{shape}'; v = V[h]
     return f'{h} sky mask {shape}', lambda: os.path.exists(d + '/mask.png'), lambda: blender('evening', [f'assets-src/export/{h}-rooms.json', d, '--mask', '--cam', v[shape], '--size', '1920x1080' if shape == 'wide' else '864x1536', *v['more'], '--reach-city', '230', '--woods', '100', '--woods0', '130', '--woods1', '320', '--grass', '0'], f'mask-{h}-{shape}')
@@ -23,7 +23,7 @@ def studio(h, f, sets=None):
     def done(): n = shots(h, f); return bool(n) and all(have(f'{d}/{s}') >= k for s, k in n.items() if not sets or s in sets)
     def go():
         if not shots(h, f): subprocess.run(['node', 'tools/model.mjs', h, f], timeout=240)
-        return blender('studio', [f'assets-src/export/{h}-{f}-model.json', d, '--studio', '--samples', '40', *(['--sets', ','.join(sets)] if sets else [])], f'studio-{h}-{f}')
+        return blender('studio', [f'assets-src/export/{h}-{f}-model.json', d, '--studio', '--samples', '28', *(['--sets', ','.join(sets)] if sets else [])], f'studio-{h}-{f}')
     return f'{h} model {f} {"+".join(sets) if sets else ""}', done, go
 def wall():
     d = 'assets-src/studio/wall'
@@ -37,7 +37,7 @@ def inside(h, still, main=False):
     d = f'assets-src/{"rooms" if still else "panos"}/{h}'; keys = [q['key'] for q in json.load(open(f'assets-src/export/{h}-rooms.json'))['frames']]; n = len([k for k in json.load(open('tools/rooms.json')) if k in keys]) + (0 if still else 1)
     more = [q for i, q in enumerate(V[h]['more']) if q != '--clear' and (i == 0 or V[h]['more'][i - 1] != '--clear')]
     first = [k for k in MAIN if k in keys or k == 'out:gate']
-    return f'{h} {"room photographs" if still else "walk inside"}{", main rooms" if main else ""}', (lambda: all(os.path.exists(f"{d}/{k.replace(':', '-')}.png") for k in first)) if main else (lambda: have(d) >= n), lambda: blender('evening', [f'assets-src/export/{h}-rooms.json', d, '--rooms', *(['--stills', '--size', '1600x900', '--samples', '72'] if still else ['--size', '4608x2304', '--samples', '26']), *(['--only', ','.join(first)] if main else []), '--cam', V[h]['wide'], *more, '--reach-city', '230', '--woods', '110', '--woods-all', '--woods0', '120', '--woods1', '300', '--grass', '10', '--reach', '70', '--fade', '130'], f'inside-{h}-{"still" if still else "round"}')
+    return f'{h} {"room photographs" if still else "walk inside"}{", main rooms" if main else ""}', (lambda: all(os.path.exists(f"{d}/{k.replace(':', '-')}.png") for k in first)) if main else (lambda: have(d) >= n), lambda: blender('evening', [f'assets-src/export/{h}-rooms.json', d, '--rooms', *(['--stills', '--size', '1600x900', '--samples', '28', '--noise', '0.04'] if still else ['--size', '4608x2304', '--samples', '12', '--noise', '0.05', '--bounces', '5']), *(['--only', ','.join(first)] if main else []), '--cam', V[h]['wide'], *more, '--reach-city', '230', '--woods', '60', '--woods-all', '--woods0', '120', '--woods1', '260', '--grass', '8', '--reach', '60', '--fade', '110'], f'inside-{h}-{"still" if still else "round"}')
 def stills(h, f='E'):
     d = f'assets-src/studio/{h}-{f}'; sets = ['all', 'ground', 'first', 'second', 'face', 'frame', 'v-ground', 'v-first', 'v-second']
     def go():
@@ -47,7 +47,7 @@ def stills(h, f='E'):
 STORY = ['land', 'rise', 'up', 'done']; TOOLS = ['ground', 'first', 'second', 'all', 'open', 'face', 'frame', 'v-ground', 'v-first', 'v-second']; rest = HOMES[1:]
 # What a visitor misses most comes first: the walk inside, something in every section of every home, then the turning models and the build-up stories.
 JOBS = [evening('garden', 'wide'), studio('garden', 'E', STORY), stills('garden'), wall(), *[evening(h, 'wide') for h in rest], *[mask(h, 'wide') for h in HOMES], *[studio('garden', f) for f in 'NSW'],
-        *[stills(h) for h in rest], *[inside(h, False, True) for h in HOMES], *[inside(h, False) for h in HOMES], *[inside(h, True) for h in HOMES], *[q for h in HOMES for q in (evening(h, 'tall'), mask(h, 'tall'))], studio('garden', 'E'), *[studio(h, 'E') for h in rest], *[studio(h, f) for h in rest for f in 'NSW']]
+        *[stills(h) for h in rest], *[inside(h, False, True) for h in HOMES], *[q for h in HOMES for q in (evening(h, 'tall'), mask(h, 'tall'))], *[studio(h, f) for h in rest for f in 'NSW'], *[inside(h, True) for h in HOMES], studio('garden', 'E'), *[inside(h, False) for h in HOMES], *[studio(h, 'E') for h in rest]]
 if '--list' in sys.argv: [print('done ' if d() else 'left ', n) for n, d, _ in JOBS]; sys.exit()
 say('run started'); t0 = time.time()
 for name, done, go in JOBS:

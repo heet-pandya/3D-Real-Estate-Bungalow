@@ -50,8 +50,8 @@ export function createTour({ root, base, reduced, onleave }) {
     if (key === at?.key) return; const mine = ++asked, wait = setTimeout(() => root.classList.add('busy'), 250); let t; try { t = await texture(key); } catch { t = null; } clearTimeout(wait); root.classList.remove('busy'); if (mine !== asked || !open || !t) { if (t) gl.deleteTexture(t); return !!t; }
     if (texOld) gl.deleteTexture(texOld); texOld = tex; tex = t; s.old = s.yaw; from = at; at = { key, ...views[key] }; ui.inRoom = key; s.yaw = s.gy = yaw ?? at.yaw; if (!from) s.pit = s.gp = -0.03; t0 = reduced || !from ? 0 : performance.now(); dirty = true; describe(); for (const d of doors[key] ?? []) fetchRoom(d.to).catch(() => {}); return true;
   }
-  /** Steps through a doorway, still facing the way you were walking. */
-  const step = (d) => { s.gy = s.yaw + wrap(d.yaw - s.yaw); go(d.to, d.named ? undefined : d.yaw); };
+  /** Turns towards a doorway and steps through it. Every room is entered at its best view, over the furniture, not at the wall straight ahead. */
+  const step = (d) => { s.gy = s.yaw + wrap(d.yaw - s.yaw); go(d.to); };
   const roomOf = (key) => { const [f, id] = key.split(':'); return f === 'out' ? null : level(ui.home, 'E', f).rooms.find((q) => q.id === id); }, nameOf = (key) => roomOf(key)?.name ?? 'Front garden';
   let spots = [];
   function describe() {
@@ -59,7 +59,7 @@ export function createTour({ root, base, reduced, onleave }) {
     $('#tFloors').innerHTML = D().floors.filter((q) => keys.some((k) => k.startsWith(`${q}:`))).map((q) => `<button type="button" data-v="${q}" aria-pressed="${q === f}">${FLOOR_NAMES[q].replace(' floor', '')}</button>`).join(''); $('#tFloors').hidden = !many;
     $('#tMap').innerHTML = planSvg(ui.home, 'E', f, { colour: (q) => (q.id === id ? '#e3c9ba' : keys.includes(`${f}:${q.id}`) ? '#ffffff' : '#eef0ef'), extra: '<g id="tMe"><path d="M0 0L-5 -9A10 10 0 0 1 5 -9Z" class="cone"/><circle r="1.5"/></g>' });
     $('#tRooms').innerHTML = keys.filter((k) => k.startsWith(`${f}:`) || (k === 'out:gate' && f === D().floors[0])).map((k) => `<button type="button" data-v="${k}" aria-pressed="${k === at.key}">${nameOf(k)}</button>`).join('');
-    spots = (doors[at.key] ?? []).map((d) => { const dx = d.x - at.px, dy = d.y - at.py; return { ...d, yaw: Math.atan2(-dx, dy), dist: Math.max(3.4, Math.hypot(dx, dy)), name: d.name ?? nameOf(d.to), named: d.name }; }); $('#tDoors').innerHTML = spots.map((d, i) => `<button type="button" data-i="${i}"><i></i>${d.name}</button>`).join('');
+    spots = (doors[at.key] ?? []).map((d) => { const dx = d.x - at.px, dy = d.y - at.py; return { ...d, yaw: Math.atan2(-dx, dy), dist: Math.max(3.4, Math.hypot(dx, dy)), name: d.name ?? nameOf(d.to) }; }); $('#tDoors').innerHTML = spots.map((d, i) => `<button type="button" data-i="${i}"><i></i>${d.name}</button>`).join('');
   }
   function draw(now) {
     raf = requestAnimationFrame(draw); if (!open || !tex) return; const dy = s.gy - s.yaw, dp = s.gp - s.pit; if (Math.abs(dy) + Math.abs(dp) > 0.0004) { s.yaw += dy * 0.2; s.pit += dp * 0.2; dirty = true; }
