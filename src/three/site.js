@@ -1,3 +1,4 @@
+import { LAYERS } from '../core/layers.js';
 import * as THREE from 'three';
 import { Kit } from './kit.js';
 import { hash } from './textures.js';
@@ -215,15 +216,6 @@ export function buildYard(id, M, doorX, lite) {
   k.build(M, root); root.add(lv.mesh(M.crownNear)); return { root, planted, boxes: boxes.filter((q) => q[2] - q[0] < 60) };
 }
 
-/** Wall sample, 8 ft wide. Layers run from outside (front) to inside (back). */
-export const LAYERS = [
-  { name: 'Weather coat', note: 'Textured exterior paint', mat: 'ext', t: 0.05 },
-  { name: 'Exterior plaster', note: '20 mm cement plaster, two coats', mat: 'concrete', t: 0.12 },
-  { name: 'Brick masonry', note: '230 mm (9 in) brickwork in cement mortar', mat: 'brick', t: 0.75 },
-  { name: 'Interior plaster', note: '12 mm cement plaster', mat: 'roofTop', t: 0.1 },
-  { name: 'Putty and primer', note: 'Two coats, sanded smooth', mat: 'ceiling', t: 0.05 },
-  { name: 'Interior finish', note: 'Paint, or the finish you choose', mat: 'accent', t: 0.05 },
-];
 export function buildSpecimen(M) {
   const root = new THREE.Group(); root.position.set(600, 0.2, 0); const parts = [];
   const base = new Kit(); base.box('concrete', -4.6, 0, -4.6, 7, 0.7, 4.2); base.build(M, root);

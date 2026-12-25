@@ -3,3 +3,4 @@ dist
 assets-src/
 .vercel
 .claude/
+__pycache__/

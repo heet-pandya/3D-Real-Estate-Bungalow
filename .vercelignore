@@ -1,9 +1,11 @@
-# What Vercel leaves out when it builds the site: notes, tools and tests, none of which the build needs.
-# Deploying from GitHub has no upload cap, so every home's scroll-story frames are included.
-# To deploy from the command line on the free (Hobby) plan instead, which accepts 100 MB, add these two lines:
-#   public/reel/*
-#   !public/reel/garden-wide*
+# What Vercel leaves out when it builds the site: source pictures, notes, tools and tests, none of which the build needs.
+assets-src
 docs
 tools
 tests
 *.md
+# used only by the exporters, never by the page
+public/models
+public/surf
+public/sky
+public/tex

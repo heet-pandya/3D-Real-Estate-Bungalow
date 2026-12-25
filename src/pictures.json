@@ -1,0 +1,107 @@
+{
+ "garden": {
+  "runs": {
+   "E-land": 24,
+   "E-rise": 48,
+   "E-up": 48,
+   "E-done": 56,
+   "E-all": 1,
+   "E-ground": 1,
+   "E-first": 1,
+   "E-frame": 1,
+   "E-face": 1,
+   "E-v-ground": 1,
+   "E-v-first": 1,
+   "N-ground": 1,
+   "N-first": 1,
+   "N-face": 1,
+   "N-v-ground": 1,
+   "N-v-first": 1,
+   "S-ground": 1,
+   "S-first": 1,
+   "S-face": 1,
+   "S-v-ground": 1,
+   "S-v-first": 1,
+   "W-ground": 1,
+   "W-first": 1,
+   "W-face": 1,
+   "W-v-ground": 1,
+   "W-v-first": 1
+  },
+  "evening": [
+   "wide"
+  ],
+  "sky": [
+   "wide"
+  ]
+ },
+ "wall": 28,
+ "sea": {
+  "runs": {
+   "E-all": 1,
+   "E-ground": 1,
+   "E-first": 1,
+   "E-frame": 1,
+   "E-face": 1,
+   "E-v-ground": 1,
+   "E-v-first": 1
+  },
+  "evening": [
+   "wide"
+  ],
+  "sky": [
+   "wide"
+  ]
+ },
+ "celebrity": {
+  "runs": {
+   "E-all": 1,
+   "E-ground": 1,
+   "E-first": 1,
+   "E-second": 1,
+   "E-frame": 1,
+   "E-face": 1,
+   "E-v-ground": 1,
+   "E-v-first": 1,
+   "E-v-second": 1
+  },
+  "evening": [
+   "wide"
+  ],
+  "sky": [
+   "wide"
+  ]
+ },
+ "farm": {
+  "runs": {
+   "E-all": 1,
+   "E-ground": 1,
+   "E-frame": 1,
+   "E-face": 1,
+   "E-v-ground": 1
+  },
+  "evening": [
+   "wide"
+  ],
+  "sky": [
+   "wide"
+  ]
+ },
+ "europe": {
+  "runs": {
+   "E-all": 1,
+   "E-ground": 1,
+   "E-first": 1,
+   "E-frame": 1,
+   "E-face": 1,
+   "E-v-ground": 1,
+   "E-v-first": 1
+  },
+  "evening": [
+   "wide"
+  ],
+  "sky": [
+   "wide"
+  ]
+ }
+}

@@ -17,12 +17,12 @@ A website for a gated community of bungalows. Buyers choose one of five homes, w
 | The five homes: sizes, text, colours, camera | `src/data/homes.js` |
 | Garden Bungalow plans for the four facings | `src/data/plans.js` |
 | Streets, skyline, metro line, gardens | `src/three/site.js` |
-| Opening film: camera path and length | `src/film.js` |
+| Opening picture: where the camera stands | `tools/views.json` |
 | Order and wording of the chapters | `index.html` |
 | Furniture, cars and other props | `src/three/furniture.js` |
 | Which ready-made models are used | `src/three/models.js` and `tools/shrink-models.py` |
 | Vaastu rules | `src/core/vaastu.js` |
-| Page colours and fonts | top of `src/styles.css` |
+| Page colours and fonts | top of `src/styles.css`, font files in `public/fonts` |
 | Surface materials and skies | `tools/shrink-surfaces.py`, `src/three/materials.js`, `src/three/sky.js` |
 
 Every home is drawn from its plan data. Change a room's corners in `homes.js` and the 3D model, the plan drawings, the sizes, the walking routes and the Vaastu list all follow. `npm test` then tells you if a room became unreachable or a door no longer fits its wall.
@@ -31,45 +31,32 @@ Each home has an east and a south plan. North is the mirror image of east, and w
 
 `npm run textures` needs `puppeteer-core` and Chrome or Edge (set `BROWSER` to its path).
 
-`public/homes/` holds three screenshots per home: the card picture, and a wide and a tall picture that stand in while the 3D model loads. Retake them after changing how a home looks, or the stand-in will not match the model.
+## How the page works
 
-## The opening film
+What a visitor sees is pictures, rendered ahead of time in Blender's path tracer from the same homes the site describes. Light bounces, glass reflects, lawns have blades. Showing them costs a phone or a laptop almost nothing, so the page opens at once and scrolls smoothly. Only the plan is drawn live, as a line drawing that lies exactly on the floor of the pictures. The page contains no 3D engine; the one in `src/three` is used by the exporters alone.
 
-The home page opens with an eleven-second drone shot of the chosen home. It is not filmed live in the visitor's browser: `tools/film.mjs` draws it frame by frame from the same 3D scene at full quality and saves it as a video, so it plays smoothly on any device and covers the time the 3D model needs to load. Its last frame is exactly the view the page then shows live.
+| On the page | Pictures | Rendered by |
+| --- | --- | --- |
+| Opening: evening falls and the lamps come on | `public/m/<home>/evening-*` | `tools/evening.py` |
+| The home built up from its plan, turned by hand, cut open, by facing, for Vaastu | `public/m/<home>/<facing>-<set>-*.bin` | `tools/studio.py` |
+| Rooms, one photograph each | `room-*.webp` | `tools/evening.py --rooms --stills` |
+| "Walk inside": from the gate through every room, all the way round | `pano-*.webp` | `tools/evening.py --rooms` |
+| What a wall is made of | `public/m/wall` | `tools/studio.py` |
 
-    node tools/film.mjs garden wide     # 1600 x 900, for landscape windows
-    node tools/film.mjs garden tall     # 720 x 1280, for phones held upright
+`src/pictures.json` lists what each home has. A chapter whose pictures are missing steps aside, a view without a picture shows the plan drawing, and "Walk inside" appears for a home once its main rooms are ready.
 
-Each run needs the dev server (or `SITE=` another address), `puppeteer-core`, Chrome or Edge (`BROWSER`) and ffmpeg (`FFMPEG`). It takes about four minutes and writes three files into `public/homes/`: the film, its first frame, and its last frame (the still shown while the model loads).
+## Making the pictures
 
-- The camera path is in `src/film.js`. Things that move during the film (train, cars, birds) are in `src/three/site.js`.
-- Re-render a home's films after changing how it or its surroundings look, or the film will not match the live page.
-- A film plays once per home per browser session. Add `?film=off` to the address to skip it.
+    npm run dev                          # the exporters read the homes from the running site
+    python tools/render_all.py --list    # what is done, what is left
+    python tools/render_all.py           # render what is left, pack each finished set for the page
 
-## The scroll story as pre-drawn frames
-
-Scrolling through the story (home page to the walk in through the front door) does not draw 3D live. `tools/reel.mjs` draws every moment once, at full quality, and the page plays those frames as you scroll, so the story is equally sharp and smooth on a phone and on a laptop. When the scrolling stops, the live 3D draws the same view at the screen's full sharpness and takes over; it also takes over at every interactive section.
-
-    node tools/reel.mjs garden wide     # 1280 x 720 frames, for landscape windows
-    node tools/reel.mjs garden tall     # 720 x 1280 frames, for phones held upright
-
-- Each run takes about four minutes and writes `public/reel/<home>-<shape>.json` plus one `.bin` of frames per stretch of the story (about 20 MB wide, less tall). The page fetches them one stretch at a time, in story order, and keeps only the current home's frames. Visitors whose browser is set to save data get the live drawing instead.
-- The frames are drawn for the east facing, the first finish and morning light. With any other choice the page draws the story live, as it does when a home has no frames.
-- Re-render a home's frames, like its films, after changing how it looks or what the chapters show. Add `?reel=off` to the address to see the story drawn live.
-
-## Path-traced pictures (proof stage)
-
-The site draws the way a game does. `tools/export.mjs` and `tools/trace.py` hand a home to Blender's path tracer instead, where light bounces, glass really reflects and the lawn is made of blades. The home, the camera and the materials come from the site's own code, so the picture still matches the plan.
-
-    node tools/export.mjs garden elevation                      # writes assets-src/export/garden-elevation.{glb,json,png}
-    blender -b --factory-startup -P tools/trace.py -- assets-src/export/garden-elevation.json out.png --turn 38 --lift 30
-
-- Blender 5.2.6 is unpacked at `render-tools\blender` in your user folder (outside the project; nothing was installed into Windows). It renders on the NVIDIA chip.
-- Measured on this laptop: about 70 seconds for a 1920 x 1080 frame at 160 samples, once the scene is loaded.
-- Trees, hedges and planting beds are swapped for scanned plants from Poly Haven (CC0), on the spots where the site plants them. `python -I tools/fetch-nature.py` downloads the 14 models (384 MB) into `assets-src/nature`, which is not part of the site. `--cards` keeps the site's own leaf cards instead. `--carx` and `--benchx` park a covered car and a bench at that distance along the street; from the front they hide the home, so they are off by default.
-- `--turn` and `--lift` move the sun, in degrees. `--samples`, `--scale`, `--grass` (tufts per square foot), `--exposure` and `--haze` tune the rest.
-- Films and walks: `node tools/export.mjs garden film` (or `enter`) writes every frame's camera, sun, lamps and door; `trace.py` then renders one picture per frame into a folder and skips frames already there, so an interrupted run carries on. `python tools/pack-traced.py film garden wide <folder>` (or `enter`) writes the site's files with `-traced` in their names and lists them in `src/traced.json`; the site then plays them, and rests on the film's last frame at the top of the home page.
-- Two comparisons so far, in `docs/proof`: the front (`garden-front-compare.jpg`, 70 seconds at 160 samples) and the living room (`garden-living-compare.jpg`, about 4 minutes at 320 samples, with `--exposure 3.0 --lamps 5 --turn 55 --lift 16`). Rooms need more samples than outdoor views. Nothing on the site uses these pictures yet.
+- It can be stopped and started at any time; finished pictures are kept. Progress is in `assets-src/render.log`.
+- It needs Blender 5.2 (`BLENDER`, by default `render-tools/blender/...` in your user folder), a graphics chip Cycles can use, `puppeteer-core` (`PUPPETEER` = path to its entry file) with Chrome or Edge (`BROWSER`), and Python with Pillow, numpy and imageio-ffmpeg.
+- After changing how a home looks or its plan, delete that home's folders under `assets-src/export`, `studio`, `evening`, `rooms` and `panos`, and run it again. `npm test` fails if the pictures on the page were made from other cameras than the page expects.
+- Cameras for the model views are in `src/core/shots.js`, shared by the renderer and the page. The viewpoint of each opening is in `tools/views.json`; which rooms are shown is in `tools/rooms.json`.
+- The opening is not filmed frame by frame: `evening.py` renders the late sun, the evening sky and three groups of lamps once each, and adds them up in changing amounts. Five renders give a film of any length.
+- The scanned trees and plants (14 models, 384 MB, CC0) come from `python -I tools/fetch-nature.py` and are not part of the site.
 
 ## Skies and surface materials
 

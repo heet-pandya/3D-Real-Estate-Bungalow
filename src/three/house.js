@@ -13,6 +13,9 @@ const clamp = (v) => Math.min(1, Math.max(0, v));
 const ease = (t) => 1 - Math.pow(1 - t, 3);
 
 /** A set of pieces that appear one after another. Once complete, one merged copy is drawn instead. */
+/** While true, every wall and slab stays a piece of its own instead of being merged, so an outside renderer can move each one (tools/model.mjs). */
+let loose = false; export const keepLoose = (on) => { loose = on; };
+
 class Staged {
   constructor(parent, M, kind) { this.root = new THREE.Group(); parent.add(this.root); this.items = []; this.M = M; this.kind = kind; this.p = -1; }
   add(kit, x, y, z, delay) { const g = kit.build(this.M); g.position.set(x, y, z); this.root.add(g); this.items.push({ g, delay }); return g; }
@@ -26,11 +29,11 @@ class Staged {
   set(p) {
     p = p > 0.997 ? 1 : p < 0.003 ? 0 : p;
     if (p === this.p) return false;
-    this.p = p; this.root.visible = p > 0; this.merged.visible = p === 1;
+    this.p = p; this.root.visible = p > 0; this.merged.visible = p === 1 && !loose;
     if (this.extra) { const t = ease(clamp(p * 2 - 1)); this.extra.visible = t > 0.01; this.extra.scale.y = Math.max(t, 0.001); } // ready-made models rise with the rest
     for (const { g, delay } of this.items) {
       const t = ease(clamp(p * 1.7 - delay * 0.7));
-      g.visible = p < 1 && t > 0.001;
+      g.visible = (p < 1 || loose) && t > 0.001;
       if (this.kind === 'y') g.scale.y = Math.max(t, 0.001); else g.scale.set(Math.max(t, 0.001), 1, Math.max(t, 0.001));
     }
     return true;

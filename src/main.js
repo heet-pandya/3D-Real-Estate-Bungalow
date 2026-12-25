@@ -1,268 +1,251 @@
-import '@fontsource/rozha-one/latin-400.css';
-import '@fontsource/hind/latin-400.css';
-import '@fontsource/hind/latin-500.css';
-import '@fontsource/hind/latin-600.css';
 import './styles.css';
 import Lenis from 'lenis';
 import config from '../site.config.js';
-import { level, areas, feet, facingsOf, HOMES, ORDER, FLOOR_NAMES } from './core/plan.js';
+import PICTURES from './pictures.json'; // which pictures each home has: written by tools/pack.py
+import { level, segments, areas, feet, facingsOf, HOMES, ORDER, FLOOR_NAMES } from './core/plan.js';
 import { vaastu, worldDir, zone, DIR_NAMES } from './core/vaastu.js';
+import { shots } from './core/shots.js';
+import { LAYERS } from './core/layers.js';
 import { planSvg } from './ui/planSvg.js';
-import { createWalkUi } from './ui/walk.js';
-import { createReel } from './ui/reel.js';
-import TRACED from './traced.json'; // which homes have path-traced pictures, and of what: written by tools/pack-traced.py
+import { createFrames } from './ui/frames.js';
+import { project, lay, unlay } from './ui/place.js';
+import { createTour } from './ui/tour.js';
 
-const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
-const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
-const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, query = new URLSearchParams(location.search), forced = query.get('quality');
-const lite = forced ? forced === 'lite' : matchMedia('(pointer: coarse)').matches || innerWidth < 820 || (navigator.deviceMemory ?? 8) <= 4;
-const phone = () => innerWidth <= 760, tall = () => innerWidth / innerHeight < 0.8, shape = () => (tall() ? 'tall' : 'wide'), num = (n) => Math.round(n).toLocaleString('en-IN');
-const COLOUR = { ideal: ['#3f9b6e', 0.62], ok: ['#d9a62e', 0.6], compromise: ['#d9502c', 0.62] }, WORD = { ideal: 'Ideal', ok: 'Accepted', compromise: 'Compromise' };
+const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)], BASE = import.meta.env.BASE_URL;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, coarse = matchMedia('(pointer: coarse)').matches, query = new URLSearchParams(location.search), saving = !!navigator.connection?.saveData;
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), span = (t, a, b) => clamp((t - a) / (b - a)), smooth = (t) => t * t * (3 - 2 * t), num = (n) => Math.round(n).toLocaleString('en-IN');
+const COLOUR = { ideal: '#8fc3a4', ok: '#e5c877', compromise: '#e39a83' }, WORD = { ideal: 'Ideal', ok: 'Accepted', compromise: 'Compromise' };
+const small = () => innerWidth <= 860 || innerWidth / innerHeight < 0.8, shape = () => (innerWidth / innerHeight < 0.8 ? 'tall' : 'wide');
 
-const asked = query.get('home');
-const ui = { home: HOMES[asked] ? asked : 'garden', facing: 'E', floor: 'all', room: null, tod: 0.35, vfloor: 'ground', vkey: null, wmode: 'wall', open: 0.75, inRoom: 'ground:living', finish: 'teak', inTod: 0.35 };
-let stage = null, walkUi = null, current = -1, labels = [];
-const home = () => HOMES[ui.home], top = () => home().floors.length;
-const traced = () => TRACED[ui.home]?.[shape()] ?? [], fine = (kind) => (traced().includes(kind) ? '-traced' : '');
-const poster = () => { $('#loader').style.backgroundImage = `url(${import.meta.env.BASE_URL}homes/${ui.home}-${shape()}${fine('film')}.webp)`; };
-document.body.classList.add('loading'); poster();
+const ui = { home: HOMES[query.get('home')] ? query.get('home') : 'garden', facing: 'E', floor: 'all', room: null, vfloor: 'ground', vkey: null, wmode: 'wall', open: 0.7, inRoom: 'ground:living', turn: 0 };
+const home = () => HOMES[ui.home], top = () => home().floors.length, pics = () => PICTURES[ui.home] ?? {}, runs = () => pics().runs ?? {};
 
-// ---------- keyframes: one per section ----------
-const BUILT = { plinth: 1, gw: 1, up: 1, uw: 1, roof: 1, furn: 1, cut: 4, explode: 0, structure: 0, site: 1, sheet: 0, lines: 0, open: 0, inside: 0, cover: 0, tx: 0, tz: 0, fov: 34 };
-const NONE = { ...BUILT, plinth: 0, gw: 0, up: 0, uw: 0, roof: 0, furn: 0, site: 0, sheet: 1, lines: 1 };
-// Centre the home in the space the text leaves free.
-const side = (m = 0.13) => (phone() ? { sx: 0, sy: m } : { sx: Math.min(0.2, 205 / innerWidth), sy: 0 });
-// The story chapters are also played from pre-drawn frames, so their views must not depend on the size of the window: fixed offsets, and cover (see stage.js).
-const lead = (m = 0.13) => (tall() ? { sx: 0, sy: m, cover: 1 } : { sx: 0.128, sy: 0, cover: 1 });
-const K = () => home().k, cutAt = (f) => (f === 'all' ? 4 : home().floors.indexOf(f) + 1), base = (f) => 1.5 + 11 * home().floors.indexOf(f);
-const inside = (tod) => ({ ...BUILT, inside: 1, tod });
-const FRAMES = {
-  // The home page shows the last frame of the opening film, so this view must not depend on the size of the window: cover sees to that.
-  hero: () => { const h = home().hero, t = tall(); return { ...BUILT, cover: 1, tod: h.tod, az: h.az, el: h.el, r: h.r * (t ? 1.18 : 1), ty: h.ty, tz: h.tz ?? 0, sx: t ? 0 : h.sx ?? 0.12, sy: t ? 0.14 : 0.07 }; },
-  land: () => ({ ...BUILT, plinth: 0, gw: 0, up: 0, uw: 0, roof: 0, furn: 0, tod: 0.2, az: -0.55, el: 0.62, r: 200 * K(), ty: 0, ...lead() }),
-  enter: () => ({ ...inside(ui.inTod), sx: 0, sy: 0, cover: 1 }),
-  collection: () => FRAMES.society(),
-  plan: () => ({ ...NONE, tod: 0.3, az: 0, el: 1.555, r: 118 * K(), ty: 0, ...lead() }),
-  'walls-rise': () => ({ ...NONE, plinth: 1, gw: 1, tod: 0.3, az: 0.6, el: 0.78, r: 116 * K(), ty: 3, ...lead() }),
-  first: () => ({ ...BUILT, roof: 0, site: 0, sheet: 1, tod: 0.35, az: -0.55, el: 0.62, r: 116 * K(), ty: 5 + 4 * top(), ...lead() }),
-  elevation: () => { const h = home().front ?? home().hero; return { ...BUILT, tod: 0, az: 0.24, el: h.el, r: h.r * (tall() ? 1.16 : 1.02), ty: h.ty, ...lead(0.12) }; },
-  exploded: () => ({ ...BUILT, explode: 1, site: 0, sheet: 1, tod: 0.35, az: 0.7, el: 0.38, r: (112 + 32 * top()) * K(), ty: 5 + 11 * top(), ...side() }),
-  explore: () => { const all = ui.floor === 'all'; return { ...BUILT, cut: cutAt(ui.floor), tod: ui.tod, az: all ? 0.62 : 0.3, el: all ? 0.27 : 0.92, r: (all ? 118 : 108) * K(), ty: all ? 4 * top() + 1 : base(ui.floor), ...side() }; },
-  interiors: () => ({ ...inside(ui.inTod), ...side(0.1) }),
-  facing: () => ({ ...BUILT, tod: 0.3, az: 0.5, el: 0.3, r: 120 * K(), ty: 4 * top(), ...side(0.17) }),
-  vaastu: () => { const s = worldDir(ui.facing, 'S'); return { ...BUILT, cut: cutAt(ui.vfloor), roof: 0, furn: 0, site: 0, sheet: 1, tod: 0.4, az: Math.atan2(s[0], s[1]), el: 1.22, r: 132 * K(), ty: base(ui.vfloor), ...side(0.17) }; },
-  walls: () => (ui.wmode === 'wall' ? { ...BUILT, open: ui.open, tod: 0.35, az: 0.72, el: 0.3, r: 33, tx: 601, ty: 4.4, ...side() } : { ...BUILT, structure: 1, site: 0, sheet: 1, tod: 0.35, az: 0.62, el: 0.34, r: 118 * K(), ty: 4 * top(), ...side() }),
-  society: () => ({ ...BUILT, tod: 0.55, az: home().site === 'sea' ? 0.78 : 0.6, el: 0.6, r: home().site === 'farm' ? 620 : 760, tx: home().site === 'farm' ? 40 : -30, tz: home().site === 'farm' ? 20 : 110, ty: 0, ...side() }),
-  visit: () => FRAMES.society(),
+// ---------- the pictures ----------
+const frames = createFrames(BASE), model = $('#model'), pen = model.getContext('2d'), door = $('#door'), doorPen = door.getContext('2d'), sheet = $('#sheet');
+let cams = {}, dirty = true, box = { x: 0, y: 0, w: 1, h: 1 }, now = null, last = { model: null, door: null }, fade = null, moving = 1, lastY = -1;
+frames.onchange(() => { dirty = true; });
+/** Where the studio pictures sit: beside the words on a wide window, above them on a narrow one. */
+function place() {
+  const W = innerWidth, H = innerHeight, w = small() ? Math.min(W * 1.2, H * 0.62) : Math.min(H * 1.3, W * 0.76), h = w * 0.75, cx = small() ? W / 2 : Math.max(W * 0.64, W - w * 0.47), cy = small() ? Math.max(h * 0.44 + 40, H * 0.32) : H * 0.52;
+  box = { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w: Math.round(w), h: Math.round(h) }; Object.assign(model.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }); dirty = true;
+}
+const cam = (set, i, facing = 'E') => (cams[facing] ??= shots(home(), facing).reduce((o, s) => ((o[s.set] ??= []).push(s.cam), o), {}))[set]?.[i];
+
+/** What the page shows at each place in the story. t runs from 0 to 1 while a section is the one in view. */
+const count = (key) => runs()[key] ?? 0, at = (n, t) => Math.round(clamp(t) * (n - 1)), run = (set, t, facing = 'E') => { const key = `${facing}-${set}`, n = count(key); return n ? { key: `${ui.home}/${key}`, i: at(n, t), n, set, facing, cam: cam(set, at(n, t), facing) } : null; };
+const still = (set, facing = ui.facing) => run(set, 0, facing);
+/** Where a view has no picture yet, the plan itself is drawn, so no part of the page is ever empty. */
+const drawing = (floor, labels = null) => ({ sheet: { cam: cam('rise', 0), drawn: 1, show: 1, floor, facing: ui.facing, y: 0 }, labels });
+const turned = (set) => { const n = count(`E-${set}`), i = ((Math.round(ui.turn) % n) + n) % n; return n ? { key: `${ui.home}/E-${set}`, i, n, set, facing: 'E', wrap: true, cam: cam(set, i) } : null; };
+const SCENES = {
+  hero: (t) => ({ evening: 1 - smooth(span(t, 0.5, 0.95)), push: t }),
+  land: (t) => ({ model: run('land', t) }),
+  plan: (t) => ({ sheet: { cam: cam('rise', 0), drawn: span(t, 0.04, 0.72), show: 1 }, labels: t > 0.6 ? 'plan' : null }),
+  'walls-rise': (t) => { const m = run('rise', span(t, 0.08, 0.86)); return { model: m, sheet: m && { cam: m.cam, drawn: 1, show: 1 - span(t, 0.16, 0.5) } }; },
+  first: (t) => ({ model: run('up', span(t, 0.08, 0.86)) }),
+  elevation: (t) => ({ model: run('done', span(t, 0.06, 0.88)) }),
+  enter: (t) => ({ door: { key: `${ui.home}/enter`, i: at(pics().enter, span(t, 0.04, 0.96)), n: pics().enter } }),
+  interiors: (t) => ({ room: rooms()[Math.min(rooms().length - 1, Math.floor(t * rooms().length))] }),
+  exploded: (t) => ({ model: run('open', span(t, 0.1, 0.74)), labels: t > 0.66 ? 'exploded' : null }),
+  explore: () => { if (!count('E-all')) return drawing(ui.floor === 'all' ? 'ground' : ui.floor, ui.floor === 'all' ? null : 'explore'); const set = ui.floor === 'all' ? 'all' : ui.floor, m = ui.facing === 'E' ? turned(set) : still(ui.floor === 'all' ? 'face' : set); return { model: m, turns: ui.facing === 'E' && m?.n > 1, taps: true, sheet: m && ui.floor !== 'all' && { cam: m.cam, tint: 'room', y: 1.7 + 11 * home().floors.indexOf(ui.floor), show: 1 }, labels: ui.floor !== 'all' ? 'explore' : null }; },
+  facing: () => (still('face') ? { model: still('face') } : drawing('ground')),
+  vaastu: () => { const m = still(`v-${ui.vfloor}`); if (!m) return { ...drawing(ui.vfloor, 'vaastu'), taps: true }; return { taps: true, model: m, sheet: { cam: m.cam, tint: 'vaastu', y: 1.7 + 11 * home().floors.indexOf(ui.vfloor), show: 1 }, labels: 'vaastu' }; },
+  walls: () => (ui.wmode === 'frame' ? { model: run('frame', 0) } : { model: PICTURES.wall && { key: 'wall/open', i: at(PICTURES.wall, ui.open), n: PICTURES.wall, set: 'wall' } }),
 };
-const sceneOf = (id) => (id === 'walls' && ui.wmode === 'wall' ? 'wall' : id === 'interiors' || id === 'enter' ? 'inside' : 'home');
-// Parts of a transition that should happen early or late instead of across the whole scroll.
-const WINDOWS = {
-  land: { roof: [0, 0.3], furn: [0, 0.25], uw: [0.12, 0.45], up: [0.3, 0.55], gw: [0.4, 0.75], plinth: [0.65, 0.85] }, plan: { site: [0, 0.5], sheet: [0.15, 0.6], lines: [0.5, 1] },
-  'walls-rise': { plinth: [0, 0.3], gw: [0.22, 1], lines: [0, 0.6] }, first: { up: [0, 0.45], uw: [0.35, 0.95], furn: [0.5, 1] }, elevation: { roof: [0, 0.45], sheet: [0.15, 0.55], site: [0.35, 0.95] }, exploded: { site: [0, 0.35], sheet: [0.1, 0.5], explode: [0.35, 1] }, explore: { explode: [0, 0.55], sheet: [0.4, 0.8], site: [0.5, 1] },
-};
-const smooth = (t) => t * t * (3 - 2 * t), clamp = (v) => Math.min(1, Math.max(0, v));
+const rooms = () => pics().rooms ?? [];
 
 // ---------- scrolling ----------
-const sections = $$('main > section'), ids = sections.map((s) => s.id), solid = { collection: 1, visit: 1 };
-let box = [], covered = false, wide = innerWidth, place = null; const lenis = reduced || lite ? null : new Lenis({ lerp: 0.13, wheelMultiplier: 0.95 });
-if (lenis) { const tick = (t) => { lenis.raf(t); requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
-function layout() { for (const s of sections) if (s.dataset.len) s.style.height = `${s.hidden ? 0 : s.dataset.len * 100}vh`; measure(); }
-function measure() { box = sections.map((s) => ({ top: s.offsetTop, h: s.offsetHeight, mid: s.offsetTop + (s.offsetHeight - innerHeight) / 2, skip: s.hidden })); }
-function position() {
-  const y = scrollY + 1, vh = innerHeight; let i = 0; for (let k = 1; k < box.length; k++) if (!box[k].skip && y >= box[k].top) i = k;
-  let n = i + 1; while (box[n]?.skip) n++; const hold = box[i].top + box[i].h - vh, next = box[n]; return { i, n: next ? n : i, t: next && y > hold ? clamp((y - hold) / (next.top - hold)) : 0 };
+const sections = $$('main > section'), ids = sections.map((s) => s.id), PLAIN = ['collection', 'society', 'visit'];
+let tops = [], wide = innerWidth, keep = null, current = '', vh = innerHeight; const lenis = reduced || coarse ? null : new Lenis({ lerp: 0.12, autoRaf: false, allowNestedScroll: true });
+function layout() { // chapters without pictures step aside; heights are fixed before anything loads, so a reload returns to the same place
+  const has = { land: count('E-land'), plan: 1, 'walls-rise': count('E-rise'), first: top() > 1 && count('E-up'), elevation: count('E-done'), enter: pics().enter, interiors: rooms().length, exploded: count('E-open') };
+  for (const s of sections) { if (s.id in has) s.hidden = !has[s.id]; const len = s.id === 'interiors' ? 1 + rooms().length * 0.62 : +s.dataset.len; if (len) s.style.height = `${s.hidden ? 0 : Math.round(len * vh)}px`; } for (const n of $$('header a[href^="#"]')) if (!n.classList.contains('brand')) n.hidden = $(n.hash).hidden; measure();
+}
+const measure = () => { tops = sections.map((s) => (s.hidden ? Infinity : s.offsetTop)); dirty = true; };
+/** The section in view and how far through it the page is. A section takes over a little before it reaches the top, as its words come in. */
+function where(y) {
+  const lead = vh * 0.55; let k = 0; for (let i = 1; i < tops.length; i++) if (tops[i] !== Infinity && y >= tops[i] - lead) k = i;
+  let n = k + 1; while (n < tops.length && tops[n] === Infinity) n++; const a = k ? tops[k] - lead : 0, b = n < tops.length ? tops[n] - lead : document.documentElement.scrollHeight; return { id: ids[k], k, t: clamp((y - a) / (b - a)) };
 }
 const jump = (y) => (lenis ? lenis.scrollTo(y, { immediate: true, force: true }) : scrollTo({ top: y, behavior: 'instant' }));
-// Rotating a phone changes every section height, so remember the place in the story and return to it.
-const remember = () => { if (innerWidth !== wide) return; const { i } = position(); place = [i, (scrollY - box[i].top) / box[i].h]; };
-function onResize() { reel?.load(ui.home, shape(), traced()); reel?.refresh(); measure(); if (innerWidth !== wide && place) jump(box[place[0]].top + place[1] * box[place[0]].h); wide = innerWidth; paint(); update(); }
-/** Links go straight to their section, and the picture dissolves across. */
-function goTo(id) { const i = ids.indexOf(id); if (i < 0) return; const s = box[i], y = solid[id] || id === 'hero' ? s.top : s.top + Math.min(60, s.h * 0.1); $('main').animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: reduced ? 0 : 500, easing: 'ease-out' }); jump(y); if (stage) { const n = ids[i]; if (solid[n]) update(); else { stage.pause(false); stage.cut(sceneOf(n), FRAMES[n]()); if (sceneOf(n) === 'inside') stage.walk.place(ui.inRoom); update(); } } }
-addEventListener('click', (e) => { const a = e.target.closest('a[href^="#"]'); if (!a) return; e.preventDefault(); history.replaceState(null, '', a.hash); goTo(a.hash.slice(1)); const t = $(a.hash); t.tabIndex = -1; t.focus({ preventScroll: true }); });
+/** The scroll position where a section shows its point: a tool as it settles, a chapter once its picture has begun. */
+function goTo(id, t) { let k = ids.indexOf(id); if (k < 0) return; while (tops[k] === Infinity) k++; const s = sections[k], room = Math.max(0, s.offsetHeight - vh); jump(k === 0 ? 0 : PLAIN.includes(ids[k]) ? s.offsetTop : s.offsetTop + room * (t ?? 0.12)); dirty = true; }
+addEventListener('click', (e) => { const a = e.target.closest('a[href^="#"]'); if (!a) return; e.preventDefault(); $('.menu').open = false; history.replaceState(null, '', a.hash); goTo(a.hash.slice(1)); const t = $(a.hash); t.tabIndex = -1; t.focus({ preventScroll: true }); });
+addEventListener('pointerdown', (e) => { if (!e.target.closest('.menu')) $('.menu').open = false; });
+addEventListener('scroll', () => { dirty = true; }, { passive: true });
+addEventListener('resize', () => { const w = innerWidth, turnedRound = w !== wide; if (!turnedRound && Math.abs(innerHeight - vh) < 130) return; vh = innerHeight; const spot = keep; wide = w; place(); layout(); if (spot) { const k = ids.indexOf(spot.id); if (k > 0 && tops[k] !== Infinity) jump(sections[k].offsetTop - vh * 0.55 + spot.t * sections[k].offsetHeight); } showStill(); showWord(); }); // phone browsers change the height as their bars slide away: ignore that
 
-/** The view part-way between two chapters. t: 0 to 1. */
-function blend(a, b, t) {
-  const A = FRAMES[a](), B = FRAMES[b](), w = WINDOWS[b] ?? {}, out = {}, d = Math.atan2(Math.sin(B.az - A.az), Math.cos(B.az - A.az)); // turn the short way round
-  for (const k in B) { const [s, e] = w[k] ?? [0, 1], q = smooth(clamp((t - s) / (e - s))); out[k] = k === 'az' ? A.az + d * q : A[k] + (B[k] - A[k]) * q; }
-  return out;
+// ---------- drawing ----------
+function show(m) { // the studio picture: a run plays straight through, a change of subject dissolves
+  const bmp = m && frames.get(m.key, m.i, m.n, moving, m.wrap); model.classList.toggle('on', !!bmp || (!!m && !!last.model)); if (!bmp) return m ? 'wait' : null;
+  if (last.model && last.model.bmp !== bmp) { const same = last.model.key === m.key || (m.set === 'up' && last.model.set === 'rise') || (m.set === 'rise' && last.model.set === 'up') || (m.set === 'done' && last.model.set === 'up') || (m.set === 'up' && last.model.set === 'done') || (m.set === 'done' && last.model.set === 'rise') || (m.set === 'rise' && last.model.set === 'done'); if (!same && !reduced) { fade = { from: last.model.bmp, t0: performance.now() }; } }
+  if (last.model?.bmp !== bmp) { last.model = { bmp, key: m.key, set: m.set }; frames.held.clear(); frames.held.add(bmp); if (fade) frames.held.add(fade.from); if (last.door) frames.held.add(last.door); }
+  const k = fade ? clamp((performance.now() - fade.t0) / 360) : 1; pen.globalCompositeOperation = 'copy'; pen.globalAlpha = 1; if (fade && k < 1) { pen.globalAlpha = 1 - k; pen.drawImage(fade.from, 0, 0, 1280, 960); pen.globalCompositeOperation = 'lighter'; pen.globalAlpha = k; } else fade = null; pen.drawImage(bmp, 0, 0, 1280, 960);
+  return fade ? 'fading' : null;
 }
-
-// ---------- the story as pre-drawn frames ----------
-// tools/reel.mjs draws every moment of the story once, at full quality, and saves the frames. Scrolling then plays those frames, which costs the visitor's
-// device almost nothing, and the live 3D takes over when the scrolling stops or an interactive section begins.
-const STORY = ['hero', 'land', 'plan', 'walls-rise', 'first', 'elevation', 'enter'], chapters = () => STORY.filter((id) => !$(`#${id}`).hidden);
-/** The stretches of the story that have frames: each change from one chapter to the next, then the walk in. */
-const storySegs = () => { const c = chapters(), out = []; for (let k = 0; k < c.length - 2; k++) out.push({ name: `${c[k]}-${c[k + 1]}`, a: c[k], b: c[k + 1], n: 60 }); out.push({ name: 'enter', a: 'enter', b: 'enter', n: 130 }); return out; };
-/** What the 3D stage shows at one moment of a stretch. */
-const storyState = (a, b, t) => (a === 'enter' ? { scene: 'inside', state: FRAMES.enter(), walk: t } : { scene: 'home', state: t <= 0 ? FRAMES[a]() : t >= 1 ? FRAMES[b]() : blend(a, b, t) });
-let reel = null, restTimer = 0, rolled = 0, lastShot = null;
-const usual = () => ui.facing === 'E' && ui.finish === 'teak' && ui.inTod === 0.35; // the pre-drawn pictures show the home as it first opens
-/** Which frame belongs to this scroll position, or null where the live stage should draw. */
-function reelShot(a, b, t, id, y) {
-  if (!reel?.ready(ui.home, shape()) || !usual() || !STORY.includes(a) || !STORY.includes(id) || (a === 'hero' && y < 2)) return null;
-  const c = chapters(), k = c.indexOf(a);
-  if (a === 'enter') { const q = box[ids.indexOf('enter')]; return { name: 'enter', a, b: a, t: clamp((y - q.top) / (q.h - innerHeight)) }; }
-  if (c[k + 1] === 'enter') return t < 0.5 ? { name: `${c[k - 1]}-${a}`, a: c[k - 1], b: a, t: 1 } : { name: 'enter', a: 'enter', b: 'enter', t: 0 };
-  return { name: `${a}-${c[k + 1]}`, a, b: c[k + 1], t };
+function showDoor(d) { const bmp = d && frames.get(d.key, d.i, d.n, moving); if (bmp && bmp !== last.door) { doorPen.drawImage(bmp, 0, 0, 1280, 720); last.door = bmp; frames.held.add(bmp); } door.classList.toggle('on', !!bmp || (!!d && !!last.door)); return !!d && (!!bmp || !!last.door); }
+let drawnSheet = '', drawnTint = '';
+function showSheet(q) { // the plan as a drawing, laid on the floor of the picture
+  sheet.style.opacity = q ? q.show : 0; if (!q || !q.show) return; const { W, D } = home(), S = 16, tint = q.tint ?? 'lines', key = `${ui.home}${ui.facing}${tint}${tint === 'room' ? ui.floor + ui.room : tint === 'vaastu' ? ui.vfloor + ui.vkey : `${q.facing ?? 'E'}${q.floor ?? 'ground'}`}`;
+  if (drawnTint !== key) { drawnTint = key; drawnSheet = ''; sheet.setAttribute('viewBox', `0 0 ${W} ${D}`); sheet.style.width = `${W * S}px`; sheet.style.height = `${D * S}px`; sheet.innerHTML = tint === 'lines' ? lines(q.facing, q.floor) : tints(tint); sheet.strokes = $$('path', sheet).map((n) => [n, +n.dataset.a, +n.dataset.b]); }
+  sheet.style.transform = lay(q.cam, q.y ?? 0, W, D, box, S); if (tint === 'lines' && drawnSheet !== q.drawn) { drawnSheet = q.drawn; for (const [n, a, b] of sheet.strokes) n.style.strokeDashoffset = 1 - span(q.drawn, a, b); }
 }
-/** Once the scrolling stops: aim the live stage at the same moment, then let it replace the frame with a picture at the screen's full sharpness. */
-function settle(shot) {
-  if (walkUi?.open) return;
-  const q = storyState(shot.a, shot.b, reel.snap(ui.home, shape(), shot.name, shot.t)), mine = ++rolled; stage.pose(q.scene, q.state, q.walk); document.body.classList.remove('rolling'); drawLabels();
-  if (lite || !stage.house.rich || reel.traced(ui.home, shape(), shot.name)) return; // on phones, and wherever the frames are path-traced, the pre-drawn frame is the better picture, so it stays
-  stage.pause(false); const wait = () => { if (mine !== rolled) return; if (stage.rested) document.body.classList.remove('reeling'); else requestAnimationFrame(wait); }; wait();
-}
-
-function update() {
-  if (!stage || walkUi?.open) return;
-  const { i, n, t } = position(), a = ids[i], b = ids[n], near = t > 0.5 ? n : i, id = ids[near], y = scrollY;
-  document.body.classList.toggle('at-hero', i === 0 && t < 0.92); if (filming && y > 80) endFilm();
-  const was = covered; covered = sections.some((s, k) => solid[s.id] && y >= box[k].top && y + innerHeight <= box[k].top + box[k].h + 2);
-  if (near !== current) enter(near);
-  $('#progress').style.transform = `scaleX(${clamp(y / (document.documentElement.scrollHeight - innerHeight))})`;
-  const shot = !covered && reelShot(a, b, t, id, y); clearTimeout(restTimer);
-  if (!covered && a === 'hero' && y < 2 && usual() && reel?.still(ui.home, shape())) { rolled++; lastShot = null; document.body.classList.add('reeling'); document.body.classList.remove('rolling'); stage.pause(true); return; } // at rest on the home page: the last frame of the path-traced film
-  if (shot && reel.show(ui.home, shape(), shot.name, shot.t)) { rolled++; lastShot = shot; if (shot.name === 'enter') ui.inRoom = 'ground:living'; document.body.classList.add('reeling', 'rolling'); stage.pause(true); restTimer = setTimeout(() => settle(shot), 200); return; }
-  if (document.body.classList.contains('reeling')) { // leaving the pre-drawn story for a live section
-    rolled++; document.body.classList.remove('reeling', 'rolling'); stage.pause(false); stage.first(sceneOf(id), FRAMES[id]());
-    if (id !== 'enter' && sceneOf(id) === 'inside') { if (lastShot?.name === 'enter') { stage.walk.scrub(1); stage.walk.yaw = stage.walk.gYaw; stage.walk.pitch = stage.walk.gPitch; } else stage.walk.place(ui.inRoom); } // straight on from the walk in, or into the chosen room
+/** Every wall of the ground floor as a line that can be drawn: outside first, then across the home, then windows and door swings. */
+function lines(facing = 'E', floor = 'ground') {
+  const lv = level(ui.home, facing, floor), segs = segments(lv), { W, D } = home(), out = [], add = (d, w, a, b, c = 'var(--ink)') => out.push(`<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none" pathLength="1" stroke-dasharray="1 1.01" data-a="${a.toFixed(3)}" data-b="${b.toFixed(3)}"/>`);
+  for (const g of segs) {
+    if (g.kind === 'none') continue; const a0 = g.kind === 'ext' ? ((g.a + g.c) / (W + D)) * 0.3 : 0.28 + ((g.a + g.c) / (W + D)) * 0.34, seg = (a, b, w, off = 0, late = 0, c) => add(g.axis === 'v' ? `M${g.c + off} ${a}V${b}` : `M${a} ${g.c + off}H${b}`, w, a0 + late, a0 + late + 0.24, c);
+    if (g.kind === 'open' || g.kind === 'edge' || g.kind === 'arcade') { seg(g.a, g.b, 0.1, 0, 0.1, '#7d878a'); continue; } let q = g.a; for (const o of [...g.openings].sort((m, n) => m.a - n.a)) { seg(q, o.a, g.thick); q = o.b; if (o.kind === 'window' || o.kind === 'slide') for (const f of [-g.thick / 2 + 0.06, g.thick / 2 - 0.06]) seg(o.a, o.b, 0.12, f, 0.12); else { const R = o.b - o.a; add(g.axis === 'v' ? `M${g.c} ${o.b}A${R} ${R} 0 0 1 ${g.c + R} ${o.a}L${g.c} ${o.a}` : `M${o.b} ${g.c}A${R} ${R} 0 0 0 ${o.a} ${g.c + R}L${o.a} ${g.c}`, 0.12, 0.72, 0.94, 'var(--mark)'); } } seg(q, g.b, g.thick);
   }
-  stage.pause(covered && was); if (covered) return;
-  // Walking in: the scroll position is the place on the path from the gate to the living room.
-  const step = () => { const k = ids.indexOf('enter'); stage.walk.scrub((y - box[k].top) / (box[k].h - innerHeight)); ui.inRoom = 'ground:living'; stage.wake(); };
-  const want = sceneOf(id); if (want !== stage.scene) { stage.cut(want, FRAMES[id]()); if (id === 'enter') step(); else if (want === 'inside') stage.walk.place(ui.inRoom); return; }
-  if (id === 'enter') step();
-  if (!t || b === a || sceneOf(a) !== sceneOf(b)) { stage.set(sceneOf(a) === want ? FRAMES[a]() : FRAMES[id]()); return; }
-  stage.set(blend(a, b, t));
+  for (const d of [`M0 -3.4H${W}M0 -4.2V-2.6M${W} -4.2V-2.6`, `M${W + 3.4} 0V${D}M${W + 2.6} 0H${W + 4.2}M${W + 2.6} ${D}H${W + 4.2}`]) add(d, 0.12, 0.78, 1, 'var(--mark)'); return out.join('');
 }
-const LIVE = ['explore', 'interiors', 'facing', 'vaastu', 'walls', 'society'];
-function enter(i) {
-  current = i; const id = ids[i]; stage.resetDrag(); stage.interactive = LIVE.includes(id); $('#spot').style.opacity = 0;
-  document.body.classList.toggle('dragging', stage.interactive); document.body.classList.toggle('can-zoom', stage.interactive && id !== 'interiors');
-  const chapter = sections[i].classList.contains('chapter'); document.body.classList.toggle('story', chapter); sections.forEach((q, k) => q.classList.toggle('on', k === i));
-  for (const n of $$('header nav a')) n.toggleAttribute('aria-current', n.hash === `#${id}` || (n.hash === '#land' && chapter && id !== 'exploded'));
-  paint();
+function tints(kind) {
+  const f = kind === 'room' ? ui.floor : ui.vfloor, lv = level(ui.home, ui.facing, f), rect = (r, c, o) => `<rect class="tint" x="${r.x1 + 0.35}" y="${r.y1 + 0.35}" width="${r.w - 0.7}" height="${r.d - 0.7}" fill="${c}" opacity="${o}"/>`;
+  if (kind === 'room') return lv.rooms.filter((r) => r.id === ui.room).map((r) => rect(r, '#dba184', 0.85)).join('');
+  const by = {}; for (const v of vaastu(ui.home, ui.facing)) if (v.floor === f && !v.centre) for (const q of v.ids) by[q] = v; return lv.rooms.filter((r) => by[r.id]).map((r) => rect(r, COLOUR[by[r.id].status], !ui.vkey || ui.vkey === by[r.id].key ? 0.92 : 0.28)).join('');
 }
-
-// ---------- floating labels ----------
-function makeLabels(id) {
-  const lb = $('#labels'); lb.textContent = ''; labels = []; if (!stage || walkUi?.open) return; const { W, D, floors } = home(), hw = W / 2, hd = D / 2;
-  const add = (html, cls, at) => { const n = document.createElement('span'); n.className = cls; n.innerHTML = html; lb.append(n); labels.push({ n, at }); };
-  const rooms = (f, on) => { for (const o of stage.house.overlays) { const r = o.userData.room; if (r.floor !== f || (phone() && r.area < 130) || r.area < 50) continue; const p = [r.cx - hw, base(f) + 0.6, hd - r.cy]; add(`${r.name}<small>${feet(r.w)} × ${feet(r.d)}</small>`, on === r.id ? 'on' : '', () => p); } };
-  if (id === 'plan') { rooms('ground'); add(feet(W), 'dim', () => [0, 0.6, hd + 4.6]); add(feet(D), 'dim', () => [hw + 5, 0.6, 0]); }
-  if (id === 'explore' && ui.floor !== 'all') rooms(ui.floor, ui.room);
-  if (id === 'exploded') { floors.forEach((f, j) => add(FLOOR_NAMES[f], '', () => [-hw - 3, 6 + 24 * j, hd + 2])); add('Roof', '', () => [-hw - 3, 11 * top() + 13 * (top() - 1) + 18, hd + 2]); }
-  if (id === 'vaastu') {
-    for (const d of ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']) { const v = worldDir(ui.facing, d), p = [Math.sign(Math.round(v[0] * 10)) * (hw + 7), base(ui.vfloor), Math.sign(Math.round(v[1] * 10)) * (hd + 7)]; add(d, 'dir', () => p); }
-    const lv = level(ui.home, ui.facing, ui.vfloor); for (const r of vaastu(ui.home, ui.facing)) if (r.floor === ui.vfloor && !r.centre && r.key !== 'entrance') for (const q of r.ids) { const m = lv.rooms.find((n) => n.id === q); if (phone() && m.area < 80) continue; const p = [m.cx - hw, base(ui.vfloor) + 1, hd - m.cy]; add(m.name, ui.vkey === r.key ? 'on' : '', () => p); }
+let labelled = '', labels = [], spanOf = [], sizeOf = [];
+function showLabels(kind, scene) { // room names and measurements, upright, over the picture
+  const c = scene.model?.cam ?? scene.sheet?.cam, key = kind && c ? `${ui.home}${ui.facing}${kind}${ui.floor}${ui.vfloor}${ui.room}${ui.vkey}${scene.model?.key ?? ''}` : ''; $('#labels').classList.toggle('on', !!key && !waiting); if (!key) return;
+  const { W, D, floors } = home(), hw = W / 2, hd = D / 2, y = (f) => (scene.model ? 1.7 + 11 * floors.indexOf(f) : 0);
+  if (key !== labelled) {
+    labelled = key; labels = []; const add = (html, cls, q, weight = 1e4) => labels.push([html, cls, q, weight]), name = (r, f, on) => add(`${r.name}<small>${feet(r.w)} × ${feet(r.d)}</small>`, on ? 'pick' : '', [r.cx - hw, y(f), hd - r.cy], on ? 1e5 : r.area), fits = (r) => r.area > (small() ? 150 : 62) && !/^pass/.test(r.id);
+    if (kind === 'plan') { for (const r of level(ui.home, 'E', 'ground').rooms) if (fits(r)) add(`${r.name}<small>${feet(r.w)} × ${feet(r.d)}</small>`, '', [r.cx - hw, 0, hd - r.cy], r.area); add(feet(W), 'dim', [0, 0, hd + 5.6]); add(feet(D), 'dim', [hw + 6, 0, 0]); }
+    if (kind === 'explore') for (const r of level(ui.home, ui.facing, ui.floor).rooms) if (r.id === ui.room || fits(r)) name(r, ui.floor, r.id === ui.room);
+    if (kind === 'exploded') { floors.forEach((f, j) => add(FLOOR_NAMES[f], '', [-hw - 4, 6 + 24 * j, hd])); add('Roof', '', [-hw - 4, 11 * floors.length + 13 * (floors.length - 1) + 17, hd]); }
+    if (kind === 'vaastu') { for (const d of ['N', 'E', 'S', 'W']) { const v = worldDir(ui.facing, d); add(DIR_NAMES[d], 'dir', [v[0] * (hw + 8), y(ui.vfloor), v[1] * (hd + 8)]); } const lv = level(ui.home, ui.facing, ui.vfloor); for (const v of vaastu(ui.home, ui.facing)) if (v.floor === ui.vfloor && !v.centre && v.key !== 'entrance') for (const q of v.ids) { const r = lv.rooms.find((n) => n.id === q); if (r && !(small() && r.area < 100)) add(r.name, ui.vkey === v.key ? 'pick' : '', [r.cx - hw, y(ui.vfloor), hd - r.cy], ui.vkey === v.key ? 1e5 : r.area); } }
+    labels.sort((a, b) => (b[3] ?? 0) - (a[3] ?? 0)); $('#labels').innerHTML = labels.map(([h, k]) => `<span class="${k}">${h}</span>`).join(''); spanOf = $$('#labels span'); sizeOf = spanOf.map((n) => [n.offsetWidth, n.offsetHeight]);
   }
-  if (id === 'walls' && ui.wmode === 'wall') { for (const p of stage.spec.parts) add(p.l.name, 'layer', () => { const o = p.g.position; return [600 + p.top.x, 0.2 + o.y + p.top.y + 0.35, o.z + p.top.z]; }); add('RCC column', 'layer', () => stage.spec.column.toArray()); }
-  if (id === 'society') for (const [t, x, y, z] of stage.site.labels) add(t, /^Your/.test(t) ? 'on' : '', () => [x, y, z]);
-  stage.wake();
+  // Where two names would touch, the one for the larger or chosen room stays.
+  const kept = []; spanOf.forEach((n, i) => { const p = project(c, labels[i][2], box), [w, h] = sizeOf[i], r = [p.x - w / 2, p.y - h / 2, p.x + w / 2, p.y + h / 2], hit = (small() && r[3] > innerHeight * 0.485) || kept.some((q) => r[0] < q[2] + 2 && r[2] > q[0] - 2 && r[1] < q[3] + 2 && r[3] > q[1] - 2); if (!hit) kept.push(r); n.style.visibility = hit ? 'hidden' : ''; n.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)`; });
 }
-function drawLabels() { const show = stage.settled && stage.home === ui.home; for (const { n, at } of labels) { const p = stage.project(...at()); n.style.opacity = show && p.front ? 1 : 0; n.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)`; } }
+let shownRoom = '';
+function showRoom3(key) { // one room at a time, each dissolving into the next
+  const bx = $('#rooms'); bx.classList.toggle('on', !!key); if (!key || key === shownRoom) return; shownRoom = key; ui.inRoom = key; const list = rooms(), i = list.indexOf(key), src = (k) => `${BASE}m/${ui.home}/room-${k.replace(':', '-')}.webp`;
+  const get = (k) => { let n = $(`[data-k="${k}"]`, bx); if (!n) { n = new Image(); n.dataset.k = k; n.alt = ''; n.decoding = 'async'; n.src = src(k); bx.append(n); } return n; }, img = get(key);
+  const swap = () => { if (shownRoom !== key) return; for (const n of bx.children) { n.classList.toggle('was', n.classList.contains('on') && n !== img); n.classList.remove('on'); } bx.append(img); void img.offsetWidth; img.classList.add('on'); setTimeout(() => { if (shownRoom === key) for (const n of bx.children) n.classList.remove('was'); }, 720); }; img.decode().then(swap, swap); for (const k of [list[i + 1], list[i - 1]]) if (k) get(k);
+  const [f, id] = key.split(':'), r = level(ui.home, 'E', f).rooms.find((q) => q.id === id); $('#roomName').textContent = r.name; $('#roomFacts').textContent = `${feet(r.w)} × ${feet(r.d)}, ${num(r.area)} sq ft${top() > 1 ? `, ${FLOOR_NAMES[f].toLowerCase()}` : ''}`; press($('#roomChips'), key); $(`#roomChips [data-v="${key}"]`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  $('#roomMap').innerHTML = planSvg(ui.home, 'E', f, { colour: (q) => (q.id === id ? '#ffffff' : 'rgb(255 255 255 / 0.16)'), walls: 'rgb(255 255 255 / 0.75)', plain: true });
+}
+let waiting = false;
+function draw(y) {
+  const w = where(y), scene = PLAIN.includes(w.id) ? {} : SCENES[w.id](w.t), blank = PLAIN.includes(w.id) && y > tops[w.k] - 2; keep = w; now = scene;
+  if (w.id !== current) { current = w.id; sections.forEach((s) => s.classList.toggle('on', s.id === current)); for (const n of $$('header nav a')) n.toggleAttribute('aria-current', n.hash === `#${current}` || (n.hash === '#land' && ['plan', 'walls-rise', 'first', 'elevation'].includes(current)) || (n.hash === '#interiors' && current === 'enter')); fetchFor(w.k); }
+  const ev = scene.evening ?? 0, e = $('#evening'); e.style.opacity = ev; e.style.visibility = ev ? '' : 'hidden'; $('.hero').style.opacity = w.k ? 0 : 1 - span(w.t, 0.34, 0.56); if (ev && !reduced) $('#word').style.translate = `0 ${(-14 * (scene.push ?? 0)).toFixed(2)}vh`; if (ev && !reduced) e.style.transform = `scale(${1 + 0.05 * (scene.push ?? 0)})`;
+  if (!blank) { showRoom3(scene.room); const inDoor = showDoor(scene.door), state = show(scene.model); waiting = state === 'wait'; model.classList.toggle('turns', !!scene.turns || !!scene.taps); model.classList.toggle('still', !scene.turns); showSheet(waiting && !scene.sheet?.drawn ? null : scene.sheet); showLabels(scene.labels, scene); if (state === 'fading') dirty = true; photo(ev > 0.45 || inDoor || (!!scene.room && w.t > 0)); } else photo(false);
+  document.body.classList.toggle('at-hero', w.k === 0); document.body.classList.toggle('solid', !document.body.classList.contains('on-photo') && y > 40);
+}
+let onPhoto = true; const photo = (on) => { if (on !== onPhoto) { onPhoto = on; document.body.classList.toggle('on-photo', on); } };
+function tick(t) { requestAnimationFrame(tick); lenis?.raf(t); if (!dirty || walking) return; dirty = false; const y = scrollY; if (y !== lastY) moving = y > lastY ? 1 : -1; lastY = y; draw(y); }
 
-// ---------- colour the floor of each room for the active section ----------
-function paint() {
-  if (!stage || current < 0) return; const id = ids[current];
-  stage.pickFloor = id === 'explore' && ui.floor !== 'all' ? ui.floor : id === 'vaastu' ? ui.vfloor : null;
-  tint(id); makeLabels(id);
+// ---------- fetching: the first screen alone, then what comes next, never more than is about to be needed ----------
+const NEEDS = { land: () => ['E-land'], 'walls-rise': () => ['E-rise'], first: () => ['E-up'], elevation: () => ['E-done'], enter: () => ['enter'], exploded: () => ['E-open'], explore: () => (ui.facing === 'E' ? ['E-all', `E-${ui.floor === 'all' ? 'ground' : ui.floor}`] : [`${ui.facing}-face`, ...home().floors.map((f) => `${ui.facing}-${f}`)]), facing: () => facingsOf(ui.home).map((f) => `${f}-face`), vaastu: () => home().floors.map((f) => `${ui.facing}-v-${f}`), walls: () => ['E-frame', 'wall/open'] };
+let settled = false;
+function fetchFor(k) { if (!settled) return; const ahead = []; for (let i = k; i < ids.length && ahead.length < 4; i++) if (tops[i] !== Infinity && NEEDS[ids[i]]) ahead.push(ids[i]); ahead.forEach((id, j) => { for (const key of NEEDS[id]()) { const n = key === 'enter' ? pics().enter : key === 'wall/open' ? PICTURES.wall : count(key); if (n) frames.load(key === 'wall/open' ? key : `${ui.home}/${key}`, { first: j === 0 && ids[k] === id, rest: n > 1 && !saving }); } }); }
+
+// ---------- the opening: evening falls and the lamps come on ----------
+const film = $('#eveningFilm'), pic = $('#eveningStill'); let filmOf = '';
+const lit = (id, s = shape()) => { const e = PICTURES[id]?.evening; return e ? `${BASE}m/${id}/evening-${e.includes(s) ? s : e[0]}` : ''; }, seen = (id) => { try { return !!sessionStorage.getItem(`evening:${id}`); } catch { return false; } };
+function showStill() { const f = lit(ui.home); $('#evening').classList.toggle('none', !f); if (!f) { filmOf = ''; film.classList.remove('on'); film.removeAttribute('src'); pic.removeAttribute('src'); return; } if (filmOf.startsWith(f)) return; const over = reduced || saving || seen(ui.home); filmOf = `${f}${over ? '' : '-0'}`; film.classList.remove('on'); film.removeAttribute('src'); film.load?.(); const src = `${filmOf}.webp`; if (!pic.src.endsWith(src)) pic.src = src; if (over) return; const start = () => { film.src = `${f}.mp4`; film.preload = 'auto'; }; pic.complete && pic.naturalWidth ? start() : pic.addEventListener('load', start, { once: true }); }
+let skyOf = '';
+/** The name of the project, behind the roof. It rises with the evening, and only where this picture's own sky is. */
+function showWord() {
+  const f = lit(ui.home), s = f.split('-').pop(), has = f && (pics().sky ?? []).includes(s), sky = $('#sky'), word = $('#word'), text = config.brand; sky.classList.toggle('on', !!has); if (!has) { skyOf = ''; return; }
+  word.textContent = text; const px = Math.min(innerWidth * 0.3, (innerWidth * 0.97) / (text.length * 0.5), innerHeight * (ui.home === 'europe' ? 0.3 : 0.5)); word.style.fontSize = `${Math.round(px)}px`; word.style.top = `${Math.round(74 + px * 0.03)}px`; /* just under the menu; the manor's gables are tall, so its word is smaller */ const src = `url("${f}-sky.webp")`; if (skyOf === src) return; skyOf = src; sky.classList.remove('shown'); sky.style.maskImage = sky.style.webkitMaskImage = src; const m = new Image(); m.onload = () => { if (skyOf === src) setTimeout(() => sky.classList.add('shown'), seen(ui.home) || reduced ? 60 : 1500); }; m.src = `${f}-sky.webp`;
+  const c = $('#closingPic'), wide = PICTURES[ui.home].evening.includes('wide') ? 'wide' : s; c.src = `${lit(ui.home, wide)}.webp`;
 }
-function tint(id) {
-  if (id === 'explore' && ui.floor !== 'all') stage.overlay((r) => (r.floor === ui.floor && r.id === ui.room ? ['#f0a91b', 0.55] : r === ui.hover ? ['#ffffff', 0.35] : null));
-  else if (id === 'vaastu') { const by = {}; for (const r of vaastu(ui.home, ui.facing)) if (r.floor === ui.vfloor && !r.centre) for (const q of r.ids) by[q] = r; stage.overlay((r) => { const v = r.floor === ui.vfloor && by[r.id]; if (!v) return null; const [c, o] = COLOUR[v.status]; return [c, ui.vkey && ui.vkey !== v.key ? 0.2 : o]; }); } else stage.overlay(null);
-}
+film.addEventListener('canplaythrough', () => { if (film.classList.contains('on')) return; film.play().then(() => { film.classList.add('on'); try { sessionStorage.setItem(`evening:${ui.home}`, '1'); } catch { /* private window: it plays again */ } }, () => { pic.src = `${lit(ui.home)}.webp`; }); });
 
 // ---------- controls ----------
 const press = (bx, v) => { for (const b of $$('button', bx)) b.setAttribute('aria-pressed', String(b.dataset.v === v)); };
 const bind = (bx, fn) => bx.addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b && !b.disabled) fn(b.dataset.v, b); });
-const change = () => { paint(); update(); stage?.wake(); };
 const buttons = (list, on) => list.map(([v, n]) => `<button type="button" data-v="${v}" aria-pressed="${v === on}">${n}</button>`).join('');
+const change = () => { dirty = true; };
 
-const TIMES = [['Morning', 0.35], ['Midday', 1], ['Dusk', 2], ['Night', 3]];
-for (const [where, key] of [['#explore', 'tod'], ['#interiors', 'inTod']]) { const bx = $(`${where} [data-time]`); bx.innerHTML = buttons(TIMES.map(([n, v]) => [String(v), n]), String(ui[key])); bind(bx, (v) => { ui[key] = +v; press(bx, v); change(); }); }
-function setFinish(v) { ui.finish = v; $$('.finishes').forEach((f) => press(f, v)); $('#wFinish').value = v; stage?.M.setFinish(v); stage?.wake(); }
-function setLight(v) { ui.inTod = +v; press($('#interiors [data-time]'), String(v)); $('#wTime').value = v; stage?.set({ tod: +v }); stage?.wake(); }
-
-// ---------- the collection ----------
+// ---------- the five homes ----------
 const facts = (id) => { const h = HOMES[id], a = areas(id, 'E'); return [['Home', h.bhk], ['Indoor area', `${num(a.indoor)} sq ft`], ['Floors', ['One', 'Two', 'Three'][h.floors.length - 1]], ['Plot', `${feet(h.W + 2 * h.plot.side)} × ${feet(Math.round(h.D + h.plot.front + h.plot.back))}`]]; };
-$('#cards').innerHTML = ORDER.map((id) => { const h = HOMES[id]; return `<article data-id="${id}"><img src="${import.meta.env.BASE_URL}homes/${id}.webp" alt="${h.name}, computer generated view" width="1200" height="750" loading="lazy" decoding="async"><div><h3>${h.name}</h3><p class="place">${h.place}</p><p>${h.line}</p><dl>${facts(id).map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl><div class="row"><button class="btn" type="button" data-pick="${id}">See this home</button><button class="btn line" type="button" data-inside="${id}">Walk inside</button></div></div></article>`; }).join('');
-$('#cards').addEventListener('click', async (e) => { const b = e.target.closest('[data-pick],[data-inside]'); if (!b) return; const inside = b.dataset.inside; b.setAttribute('aria-busy', 'true'); await setHome(b.dataset.pick ?? inside); b.removeAttribute('aria-busy'); if (inside) openWalk('gate'); else { goTo('hero'); if (!seen(ui.home)) playFilm(); } });
-$$('.chapter .num').forEach((n, i) => { n.textContent = String(i + 1).padStart(2, '0'); });
+$('#cards').innerHTML = ORDER.map((id) => { const h = HOMES[id], f = facts(id), pic = PICTURES[id]?.evening ? `<img src="${BASE}m/${id}/card.webp" alt="${h.name} at dusk, computer generated" width="1200" height="675" loading="lazy" decoding="async">` : `<div class="miniPlan">${planSvg(id, 'E', 'ground')}</div>`; return `<article data-id="${id}"><div class="pic">${pic}</div><h3>${h.name}</h3><p class="place">${h.place}</p><p>${h.line}</p><p class="facts">${f[0][1]}, ${f[1][1]}, ${f[3][1]} plot</p><div class="row"><button class="btn" type="button" data-pick="${id}">See this home</button>${PICTURES[id]?.panos ? `<button class="btn line" type="button" data-inside="${id}">Walk inside</button>` : ''}</div></article>`; }).join('');
+$('#cards').addEventListener('click', (e) => { const b = e.target.closest('[data-pick],[data-inside]'); if (!b) return; setHome(b.dataset.pick ?? b.dataset.inside); goTo('hero'); if (b.dataset.inside) openWalk('gate'); });
 
-function dress() { // words, plans and colours for the chosen home
-  const h = home(), a = areas(ui.home, ui.facing); document.body.dataset.home = ui.home; poster(); reel?.load(ui.home, shape(), traced()); $('#heroName').textContent = `${h.name} · ${h.place}`; $('#tHome').textContent = h.name; $('#tFacts').textContent = `${h.bhk} · ${num(a.indoor)} sq ft · ${h.place}`; $('meta[name=theme-color]').content = getComputedStyle(document.body).getPropertyValue('--ink').trim();
-  $('#heroLine').textContent = h.line; for (const n of $$('[data-story]')) n.textContent = h.story[n.dataset.story]; $('#upTitle').textContent = top() > 2 ? 'Two floors above' : 'A floor for the family'; $('#first').hidden = top() < 2;
-  $('#floors').innerHTML = buttons([['all', 'Whole home'], ...h.floors.map((f) => [f, FLOOR_NAMES[f]])], ui.floor); $('#vfloor').innerHTML = buttons(h.floors.map((f) => [f, FLOOR_NAMES[f]]), ui.vfloor); $('#vfloor').hidden = top() < 2;
-  $('#inRooms').innerHTML = h.floors.map((f) => `${top() > 1 ? `<h3>${FLOOR_NAMES[f]}</h3>` : ''}<div class="chips">${buttons(level(ui.home, ui.facing, f).rooms.filter((r) => !/^pass/.test(r.id) && !['utility', 'powder', 'bath', 'dresser', 'lift'].includes(r.type)).map((r) => [`${f}:${r.id}`, r.name]), ui.inRoom)}</div>`).join('');
+{ // the finder: only what is true of each home, no prices and no invented figures
+  const f = $('#finder'), S = { street: 'City gated community', sea: 'By the sea', city: 'Private city address', farm: 'Farmland', estate: 'Hills and golf' }; f.elements.site.insertAdjacentHTML('beforeend', ORDER.map((id) => `<option value="${HOMES[id].site}">${S[HOMES[id].site]}</option>`).join(''));
+  const look = () => { const q = f.elements, hit = ORDER.filter((id) => { const h = HOMES[id]; return (!q.site.value || q.site.value === h.site) && parseInt(h.bhk, 10) >= +q.bhk.value && (!q.floors.value || +q.floors.value === h.floors.length) && (!+q.plot.value || h.W + 2 * h.plot.side <= +q.plot.value); });
+    $$('#cards article').forEach((n) => { n.hidden = !hit.includes(n.dataset.id); }); $('#cards').classList.toggle('few', hit.length < 5); $('#found').textContent = hit.length === 5 ? 'All five homes are shown below.' : hit.length ? `${hit.length === 1 ? 'One home fits' : `${hit.length} homes fit`}: ${hit.map((id) => HOMES[id].name).join(', ')}.` : 'No home fits all of that. Try fewer bedrooms or a wider plot.'; };
+  f.addEventListener('change', look); f.addEventListener('submit', (e) => e.preventDefault()); f.addEventListener('reset', () => setTimeout(look)); look();
+}
+const floorName = (f) => (top() > 2 ? FLOOR_NAMES[f].replace(' floor', '') : FLOOR_NAMES[f]); // three floors and "Whole home" must fit on one line
+function dress() { // words, plans and pictures for the chosen home
+  document.body.classList.toggle('no-walk', !pics().panos);
+  const h = home(), a = areas(ui.home, ui.facing); cams = {}; last.model = null; last.door = null; fade = null; frames.held.clear(); frames.only(ui.home); $('#rooms').innerHTML = ''; shownRoom = ''; labelled = ''; drawnTint = ''; ui.turn = 0; pen.clearRect(0, 0, 1280, 960);
+  $('#heroName').textContent = `${h.name}, ${h.place.toLowerCase()}`; $('#heroLine').textContent = h.line; for (const n of $$('[data-story]')) n.textContent = h.story[n.dataset.story]; $('#upTitle').textContent = top() > 2 ? 'Two floors above' : 'A floor for the family';
+  $('#floors').innerHTML = buttons([['all', 'Whole home'], ...h.floors.map((f) => [f, floorName(f)])], ui.floor); $('#vfloor').innerHTML = buttons(h.floors.map((f) => [f, floorName(f)]), ui.vfloor); $('#vfloor').hidden = top() < 2;
+  $('#roomChips').innerHTML = buttons(rooms().map((k) => { const [f, id] = k.split(':'); return [k, level(ui.home, 'E', f).rooms.find((r) => r.id === id).name]; }), ui.inRoom);
   $('#spec caption').textContent = h.name; $('#spec tbody').innerHTML = [...facts(ui.home), ['Footprint', `${feet(h.W)} × ${feet(h.D)}`], ...(a.open ? [['Verandahs and terraces', `${num(a.open)} sq ft`]] : []), ['Facings drawn', facingsOf(ui.home).map((f) => DIR_NAMES[f]).join(', ')], ['Highlights', h.points.join('. ')]].map(([x, y]) => `<tr><th scope="row">${x}</th><td>${y}</td></tr>`).join('');
-  const s = { street: ['A gated community around it', 'One gate, wide internal roads and a park across from your front door.', ['Single guarded entrance', 'Clubhouse with a pool', 'Tennis court and walking track']], sea: ['An enclave on the beach', 'One row of villas on the sand, with the shared park on the road side.', ['No house between you and the water', 'Clubhouse with a pool', 'Private entrance from the road']], city: ['Privacy inside the city', 'High hedges and a motor court face the road. The park and clubhouse are across it.', ['Guarded gate and motor court', 'Clubhouse with a pool', 'Tennis court and walking track']], farm: ['Your own few acres', 'A handful of farmhouses share a road and a gate. Orchards fill the space between.', ['Orchard behind each home', 'Open fields on every side', 'Guarded gate on the approach road']], estate: ['A quiet estate of manors', 'Tree-lined roads, clipped gardens and a green at the centre.', ['Single guarded entrance', 'Clubhouse with a pool', 'Tennis court and walking track']] }[h.site];
-  $('#socTitle').textContent = s[0]; $('#socText').textContent = s[1]; $('#socList').innerHTML = s[2].map((q) => `<li>${q}</li>`).join(''); form.home.value = ui.home; layout();
+  const s = { street: ['A gated community around it', 'One gate, wide internal roads and a park across from your front door.', ['Single guarded entrance', 'Clubhouse with a pool', 'Tennis court and walking track']], sea: ['An enclave on the beach', 'One row of villas on the sand, with the shared park on the road side.', ['No house between you and the water', 'Clubhouse with a pool', 'Private entrance from the road']], city: ['Privacy inside the city', 'High hedges and a motor court face the road. The park and clubhouse are across it.', ['Guarded gate and motor court', 'Clubhouse with a pool', 'Tennis court and walking track']], farm: ['Your own few acres', 'A handful of farmhouses share a road and a gate. Orchards fill the space between.', ['Orchard behind each home', 'Open fields on every side', 'Guarded gate on the approach road']], estate: ['A quiet estate of manors', 'Tree-lined roads, clipped hedges and wide lawns between the homes.', ['Guarded estate entrance', 'Clubhouse with a pool', 'Tennis court and walking track']] }[h.site];
+  $('#socTitle').textContent = s[0]; $('#socText').textContent = s[1]; $('#socList').innerHTML = s[2].map((q) => `<li>${q}</li>`).join(''); form.home.value = ui.home; layout(); showStill(); showWord(); showRoom(); showFacing(); showVaastu();
 }
-let switching = 0;
-async function setHome(id) {
-  if (id === ui.home && stage?.home === id) return; const my = ++switching, b = $(`[data-pick="${id}"]`); $$('[aria-busy]').forEach((n) => n.removeAttribute('aria-busy')); b.setAttribute('aria-busy', 'true');
-  const facing = HOMES[id].facings[ui.facing] ? ui.facing : 'E', reset = () => { Object.assign(ui, { home: id, facing, floor: 'all', room: null, vfloor: 'ground', vkey: null, inRoom: 'ground:living', hover: null }); before = null; dress(); showRoom(); showFacing(); showVaastu(); const u = new URL(location); u.searchParams.set('home', id); history.replaceState(null, '', u); };
-  if (!stage) { reset(); poster(); b.removeAttribute('aria-busy'); return; }
-  const done = await stage.change(id, facing, { state: () => { reset(); return FRAMES[ids[current]]?.(); } }); if (my !== switching) return; b.removeAttribute('aria-busy'); if (!done) return; if (stage.scene === 'inside') stage.walk.place(ui.inRoom); paint(); update();
-}
+function setHome(id) { if (id === ui.home) return; Object.assign(ui, { home: id, facing: 'E', floor: 'all', room: null, vfloor: 'ground', vkey: null, inRoom: 'ground:living' }); before = null; const u = new URL(location); u.searchParams.set('home', id); history.replaceState(null, '', u); dress(); current = ''; dirty = true; }
 
 // ---------- floors and rooms ----------
 function showRoom() {
-  const bx = $('#roomCard'); press($('#floors'), ui.floor); const h = home();
+  const bx = $('#roomCard'), h = home(); press($('#floors'), ui.floor); $('#turnHint').textContent = ui.facing === 'E' ? (count('E-all') > 1 ? 'Drag the home to turn it. Pick a floor, then a room.' : 'Pick a floor, then a room.') : `The ${DIR_NAMES[ui.facing].toLowerCase()} facing plan. Pick a floor, then a room.`;
   if (ui.floor === 'all') { const a = areas(ui.home, ui.facing); bx.innerHTML = `<b>${h.bhk}, ${['one floor', 'two floors', 'three floors'][top() - 1]}</b><span>${num(a.indoor)} sq ft indoors</span><span>${num(a.open)} sq ft of verandah, terrace and balcony</span>`; $('#roomList').innerHTML = ''; return; }
   const lv = level(ui.home, ui.facing, ui.floor), r = lv.rooms.find((q) => q.id === ui.room), res = r && vaastu(ui.home, ui.facing).find((v) => v.floor === ui.floor && !v.centre && v.ids.includes(r.id));
-  bx.innerHTML = r ? `<b>${r.name}</b><span>${feet(r.w)} × ${feet(r.d)}, ${num(r.area)} sq ft, wall centre to wall centre</span><span>${DIR_NAMES[zone(ui.facing, r.cx, r.cy, h.W, h.D)]} of the home${res ? `, Vaastu: ${WORD[res.status].toLowerCase()}` : ''}</span><button class="btn small" type="button" data-inroom="${ui.floor}:${r.id}">Stand in this room</button>` : '<b>Choose a room</b><span>Tap one in the model or in the list below.</span>';
-  $('#roomList').innerHTML = buttons(lv.rooms.map((q) => [q.id, q.name]), ui.room);
+  bx.innerHTML = r ? `<b>${r.name}</b><span>${feet(r.w)} × ${feet(r.d)}, ${num(r.area)} sq ft, wall centre to wall centre</span><span>${DIR_NAMES[zone(ui.facing, r.cx, r.cy, h.W, h.D)]} of the home${res ? `, Vaastu: ${WORD[res.status].toLowerCase()}` : ''}</span><button class="btn small" type="button" data-inroom="${ui.floor}:${r.id}">Stand in this room</button>` : '<b>Choose a room</b><span>Tap one in the picture or in the list below.</span>';
+  $('#roomList').innerHTML = buttons(lv.rooms.filter((q) => !/^pass/.test(q.id)).map((q) => [q.id, q.name]), ui.room);
 }
 $('#roomCard').addEventListener('click', (e) => { const b = e.target.closest('[data-inroom]'); if (b) openWalk(b.dataset.inroom); });
-bind($('#floors'), (v) => { ui.floor = v; ui.room = null; showRoom(); stage?.resetDrag(); change(); });
-bind($('#roomList'), (v) => { ui.room = v; showRoom(); change(); });
+bind($('#floors'), (v) => { ui.floor = v; ui.room = null; showRoom(); fetchFor(ids.indexOf('explore')); change(); }); const pickRoom = (v) => { ui.room = v; showRoom(); change(); }; bind($('#roomList'), pickRoom);
+{ // turning the model by hand, and picking a room by tapping its floor
+  let from = null, speed = 0, spin = 0; const per = () => box.w / 26;
+  const glide = () => { if (Math.abs(speed) < 0.02 || from) { spin = 0; return; } ui.turn += speed; speed *= 0.93; dirty = true; spin = requestAnimationFrame(glide); };
+  model.addEventListener('pointerdown', (e) => { if (e.button) return; from = { x: e.clientX, y: e.clientY, t: ui.turn, far: 0, lx: e.clientX }; speed = 0; try { model.setPointerCapture(e.pointerId); } catch { /* already gone */ } });
+  model.addEventListener('pointermove', (e) => { if (!from) return; from.far = Math.max(from.far, Math.hypot(e.clientX - from.x, e.clientY - from.y)); if (!now?.turns) return; const t = from.t - (e.clientX - from.x) / per(); speed = speed * 0.5 - ((e.clientX - from.lx) / per()) * 0.5; from.lx = e.clientX; moving = t > ui.turn ? 1 : -1; ui.turn = t; change(); });
+  const up = (e) => { if (!from) return; const tap = from.far < 7; from = null; if (tap && e.type === 'pointerup' && now?.sheet?.tint && now.model) { const { W, D } = home(), q = now.sheet, [x, y] = unlay(q.cam, q.y, W, D, box, e.clientX, e.clientY), vaas = q.tint === 'vaastu', r = level(ui.home, ui.facing, vaas ? ui.vfloor : ui.floor).rooms.find((n) => x > n.x1 && x < n.x2 && y > n.y1 && y < n.y2 && !/^pass/.test(n.id)); if (r) { if (vaas) { const v = vaastu(ui.home, ui.facing).find((n) => n.floor === ui.vfloor && !n.centre && n.ids.includes(r.id)); if (v) pickV(v.key); } else pickRoom(r.id); } } else if (!spin && !reduced) spin = requestAnimationFrame(glide); };
+  model.addEventListener('pointerup', up); model.addEventListener('pointercancel', up);
+}
 
 // ---------- facing ----------
-const where = (f, id) => { const { W, D, floors } = home(); let r; for (const fl of floors) if ((r = level(ui.home, f, fl).rooms.find((q) => q.id === id))) break; if (!r) return null; const v = r.cy < D / 3 ? 'Front' : r.cy > (2 * D) / 3 ? 'Back' : '', h = r.cx < W / 3 ? 'left' : r.cx > (2 * W) / 3 ? 'right' : ''; return v ? `${v} ${h || 'centre'}` : h ? `Middle ${h}` : 'Centre'; };
-$('#compass').innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3l9 13v18H11V16z" fill="currentColor"/><path d="M17 3h6l-3-3z" class="tip"/></svg>${[['N', 'North', 50, 0], ['E', 'East', 100, 50], ['S', 'South', 50, 100], ['W', 'West', 0, 50]].map(([v, n, x, y]) => `<button type="button" data-v="${v}" style="left:${x}%;top:${y}%">${n}</button>`).join('')}`;
+const whereIs = (f, id) => { const { W, D, floors } = home(); let r; for (const fl of floors) if ((r = level(ui.home, f, fl).rooms.find((q) => q.id === id))) break; if (!r) return null; const v = r.cy < D / 3 ? 'Front' : r.cy > (2 * D) / 3 ? 'Back' : '', h = r.cx < W / 3 ? 'left' : r.cx > (2 * W) / 3 ? 'right' : ''; return v ? `${v} ${h || 'centre'}` : h ? `Middle ${h}` : 'Centre'; };
+$('#compass').innerHTML = `<svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="27" fill="none" stroke="#c3cac8"/><path d="M30 7l6.5 23h-13z" class="tip"/><path d="M30 53l-6.5-23h13z" fill="#c3cac8"/></svg>${[['N', 'North', 50, 0], ['E', 'East', 100, 50], ['S', 'South', 50, 100], ['W', 'West', 0, 50]].map(([v, n, x, y]) => `<button type="button" data-v="${v}" style="left:${x}%;top:${y}%">${n}</button>`).join('')}`;
 let turn = 0, before = null;
 function showFacing() {
-  const f = ui.facing, goal = { N: 0, E: 90, S: 180, W: 270 }[f], have = facingsOf(ui.home); turn += ((goal - turn) % 360 + 540) % 360 - 180; $('#compass svg').style.transform = `rotate(${turn}deg)`; press($('#compass'), f);
-  for (const b of $$('#compass button')) b.disabled = !have.includes(b.dataset.v); $('#facingPlan').innerHTML = planSvg(ui.home, f, 'ground');
-  const from = before === f ? null : before, rows = [['Kitchen', 'kitchen'], ['Pooja', 'pooja'], ['Living', 'living'], ['Staircase', 'stair'], ["Parents' bedroom", 'parents'], ['Master bedroom', 'master'], ['Garage', 'garage'], ['Open terrace', 'terrace']].map(([n, id]) => [n, where(f, id), from && where(from, id)]).filter((r) => r[1]);
-  $('#changes').innerHTML = `<table><tbody>${rows.map(([n, now, old]) => `<tr><th scope="row">${n}</th><td class="${old && old !== now ? 'moved' : ''}">${now}${old && old !== now ? `, was ${old.toLowerCase()}` : ''}</td></tr>`).join('')}</tbody></table><p>Positions are as seen from the road.${from ? ` Changing from ${DIR_NAMES[from].toLowerCase()} to ${DIR_NAMES[f].toLowerCase()} facing moves the rooms in bold, so their walls and columns move too.` : ''}${have.length < 4 ? ` This home is drawn for ${have.map((q) => DIR_NAMES[q].toLowerCase()).join(' and ')} plots. South and west need their own drawings.` : ''}</p>`; form.facing.value = f;
+  const f = ui.facing, goal = { N: 0, E: 90, S: 180, W: 270 }[f]; turn += (((goal - turn) % 360) + 540) % 360 - 180; $('#compass svg').style.transform = `rotate(${turn}deg)`; press($('#compass'), f); $('#facingPlan').innerHTML = planSvg(ui.home, f, 'ground');
+  const from = before === f ? null : before, rows = [['Kitchen', 'kitchen'], ['Pooja', 'pooja'], ['Living', 'living'], ['Staircase', 'stair'], ["Parents' bedroom", 'parents'], ['Master bedroom', 'master'], ['Garage', 'garage'], ['Open terrace', 'terrace']].map(([n, id]) => [n, whereIs(f, id), from && whereIs(from, id)]).filter((r) => r[1]);
+  $('#changes').innerHTML = `<table><tbody>${rows.map(([n, a, old]) => `<tr><th scope="row">${n}</th><td class="${old && old !== a ? 'moved' : ''}">${a}${old && old !== a ? `, was ${old.toLowerCase()}` : ''}</td></tr>`).join('')}</tbody></table><p>Positions are as seen from the road.${from ? ` Changing from ${DIR_NAMES[from].toLowerCase()} to ${DIR_NAMES[f].toLowerCase()} facing moves the rooms in bold, so their walls and columns move too.` : ''}</p>`; form.facing.value = f;
 }
-bind($('#compass'), async (f) => { if (f === ui.facing) return; before = ui.facing; ui.facing = f; ui.room = null; ui.vkey = null; ui.hover = null; showFacing(); showRoom(); showVaastu(); if (!stage) return; $('#compass').setAttribute('aria-busy', 'true'); const ok = await stage.change(ui.home, f, { rebuild: true }); if (ok) $('#compass').removeAttribute('aria-busy'); change(); });
+bind($('#compass'), (f) => { if (f === ui.facing) return; before = ui.facing; ui.facing = f; ui.room = null; ui.vkey = null; ui.turn = 0; showFacing(); showRoom(); showVaastu(); fetchFor(ids.indexOf('facing')); change(); });
 
 // ---------- vaastu ----------
 function showVaastu() {
   const res = vaastu(ui.home, ui.facing), n = (s) => res.filter((r) => r.status === s).length;
   $('#vsum').textContent = `${home().name}, ${DIR_NAMES[ui.facing].toLowerCase()} facing: ${n('ideal')} of ${res.length} checks ideal, ${n('ok')} accepted, ${n('compromise')} ${n('compromise') === 1 ? 'compromise' : 'compromises'}.`; press($('#vfloor'), ui.vfloor);
-  const list = res.filter((r) => r.floor === ui.vfloor); $('#vlist').innerHTML = list.length ? list.map((r) => `<li><button type="button" data-v="${r.key}" aria-expanded="${ui.vkey === r.key}"><span>${r.label}</span><span class="st ${r.status}">${WORD[r.status]}</span><span class="z">${r.zones.map((z) => DIR_NAMES[z]).join(', ')}</span>${ui.vkey === r.key ? `<span class="why">${r.why}</span>` : ''}</button></li>`).join('') : '<li class="hint">No separate checks on this floor.</li>';
+  const list = res.filter((r) => r.floor === ui.vfloor); $('#vlist').innerHTML = list.length ? list.map((r) => `<li><button type="button" data-v="${r.key}" aria-expanded="${ui.vkey === r.key}"><span>${r.label}</span><span class="z">${r.zones.map((z) => DIR_NAMES[z]).join(', ')}</span><span class="st ${r.status}">${WORD[r.status]}</span>${ui.vkey === r.key ? `<span class="why">${r.why}</span>` : ''}</button></li>`).join('') : '<li class="hint">No separate checks on this floor.</li>';
 }
 const pickV = (v, focus) => { ui.vkey = ui.vkey === v ? null : v; showVaastu(); if (focus) $(`#vlist [data-v="${v}"]`)?.focus({ preventScroll: true }); change(); };
-bind($('#vlist'), (v) => pickV(v, true));
-bind($('#vfloor'), (v) => { ui.vfloor = v; ui.vkey = null; showVaastu(); change(); });
+bind($('#vlist'), (v) => pickV(v, true)); bind($('#vfloor'), (v) => { ui.vfloor = v; ui.vkey = null; showVaastu(); change(); });
 
 // ---------- walls ----------
-async function showWalls() {
-  press($('#wmode'), ui.wmode); const { LAYERS } = await import('./three/site.js');
-  $('#wallBody').innerHTML = ui.wmode === 'wall'
-    ? `<label class="needs-gl">Pull the layers apart<input type="range" min="0" max="1" step="0.01" value="${ui.open}" /></label><ol>${LAYERS.map((l) => `<li>${l.name}<small>${l.note}</small></li>`).join('')}</ol>`
+function showWalls() {
+  press($('#wmode'), ui.wmode); $('#wallBody').innerHTML = ui.wmode === 'wall'
+    ? `<label>Pull the layers apart<input type="range" min="0" max="1" step="0.01" value="${ui.open}" /></label><ol>${LAYERS.map((l) => `<li>${l.name}<small>${l.note}</small></li>`).join('')}</ol>`
     : '<p>Take the walls away and the frame remains: reinforced concrete columns, beams and slabs carry the load, and the brick walls fill in between.</p><p class="hint">Columns are kept in line on every floor, so loads run straight down. Change the facing and the grid is laid out again to suit the new plan.</p>';
-  $('#wallBody input')?.addEventListener('input', (e) => { ui.open = +e.target.value; update(); });
+  $('#wallBody input')?.addEventListener('input', (e) => { ui.open = +e.target.value; change(); });
 }
-bind($('#wmode'), (v) => { ui.wmode = v; showWalls(); stage?.resetDrag(); change(); });
+bind($('#wmode'), (v) => { ui.wmode = v; showWalls(); change(); });
+bind($('#roomChips'), (v) => goTo('interiors', (rooms().indexOf(v) + 0.5) / rooms().length));
 
-// ---------- walking ----------
-bind($('#inRooms'), (v) => { ui.inRoom = v; press($('#inRooms'), v); if (stage?.scene === 'inside') { stage.dissolve(); stage.walk.place(v); stage.wake(); } });
-function openWalk(from) { if (!stage || walkUi.open) return; walkUi.enter(from === 'here' ? null : from || 'gate'); }
-$$('[data-walk]').forEach((b) => b.addEventListener('click', () => openWalk(b.dataset.walk)));
-
-$('.menu').addEventListener('click', (e) => { if (e.target.closest('a')) $('.menu').open = false; });
-addEventListener('pointerdown', (e) => { if (!e.target.closest('.menu')) $('.menu').open = false; });
+// ---------- walking inside: every room as a picture that goes all the way round ----------
+let tour = null, walking = false;
+function openWalk(at) {
+  const list = pics().panos; if (walking || !list) return;
+  tour ??= createTour({ root: $('#tour'), base: BASE, reduced, onleave: () => { document.documentElement.classList.remove('lock'); document.body.classList.remove('walking'); lenis?.start(); walking = false; dirty = true; } }); if (!tour) { goTo('interiors'); return; }
+  walking = true; document.documentElement.classList.add('lock'); document.body.classList.add('walking'); lenis?.stop(); tour.enter(ui, list, at === 'gate' ? 'out:gate' : at);
+}
+$$('[data-walk]').forEach((b) => b.addEventListener('click', () => openWalk(b.dataset.walk === 'here' ? ui.inRoom : 'gate')));
 
 // ---------- enquiry ----------
-document.title = `${config.brand} | Walk through your bungalow before it is built`;
-$$('[data-brand]').forEach((n) => { n.textContent = config.brand; });
+document.title = `${config.brand} | Walk through your bungalow before it is built`; $$('[data-brand]').forEach((n) => { n.textContent = config.brand; });
 $('#contact').textContent = [config.phone, config.email, config.city].filter(Boolean).join(', ') || 'Contact details to be added before launch.';
 $('#rera').textContent = config.rera.number ? `RERA registration ${config.rera.number}, ${config.rera.website}` : 'RERA registration number and authority website to be added before this page advertises a project.';
 const form = $('#form'); { const d = new Date(); form.day.min = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; form.home.innerHTML = ORDER.map((id) => `<option value="${id}">${HOMES[id].name}</option>`).join(''); }
@@ -276,52 +259,11 @@ form.addEventListener('submit', (e) => {
   else msg.textContent = 'Nothing was sent. This sample site has no contact connected yet.';
 });
 
-// ---------- the opening film ----------
-// A video drawn from this same 3D scene with tools/film.mjs. It plays while the model loads behind it, and its last frame is the view the page then shows live.
-const film = $('#film'); let filming = false, ready = false, titleTick = 0;
-const seen = (id) => { try { return !!sessionStorage.getItem(`film:${id}`); } catch { return true; } };
-function endFilm() {
-  if (!filming) return; filming = false; cancelAnimationFrame(titleTick); film.pause(); document.body.classList.remove('filming'); document.body.classList.add('shown'); $('#skipFilm').hidden = true; $('#titles').className = '';
-  try { sessionStorage.setItem(`film:${ui.home}`, '1'); } catch { /* private window: it will simply play again */ }
-  if (ready) $('#loader').classList.add('done'); // otherwise the still picture of the last frame stays until the model is ready
-}
-function playFilm() {
-  if (reduced || query.get('film') === 'off') return false;
-  const base = `${import.meta.env.BASE_URL}homes/${ui.home}-film-${shape()}${fine('film')}`; film.poster = `${base}.webp`; if (!film.src.endsWith(`${base}.mp4`)) film.src = `${base}.mp4`; else film.currentTime = 0;
-  filming = true; document.body.classList.remove('shown'); document.body.classList.add('filming'); $('#loader').classList.remove('done'); $('#skipFilm').hidden = false;
-  const tick = () => { if (!filming) return; const t = film.currentTime, T = $('#titles'); T.classList.toggle('a', t > 0.7 && t < 4.1); T.classList.toggle('b', t > 4.9 && t < 8.7); titleTick = requestAnimationFrame(tick); }; tick();
-  film.play().catch(() => endFilm()); return true;
-}
-film.addEventListener('ended', endFilm); film.addEventListener('error', endFilm);
-$('#skipFilm').addEventListener('click', endFilm); addEventListener('keydown', (e) => { if (e.key === 'Escape') endFilm(); }); addEventListener('scroll', () => { if (filming && scrollY > 80) endFilm(); }, { passive: true });
-$('#replay').addEventListener('click', () => { jump(0); playFilm(); });
-
 // ---------- start ----------
-async function start() {
-  dress(); showWalls(); showRoom(); showFacing(); showVaastu(); // heights are set before anything loads, so a reload returns to the right place
-  if (!(scrollY < 10 && !location.hash && !query.has('walk') && !seen(ui.home) && playFilm())) document.body.classList.add('shown');
-  try {
-    if (forced === 'none') throw new Error('3D switched off');
-    const [{ createStage }, { FINISHES }] = await Promise.all([import('./three/stage.js'), import('./three/materials.js')]);
-    const made = await createStage($('#stage'), { lite, reduced, home: ui.home, facing: ui.facing });
-    if (made.home !== ui.home || made.facing !== ui.facing) await made.change(ui.home, ui.facing); // a different home was chosen while this one was loading
-    stage = made; document.body.classList.remove('loading');
-    if (query.get('reel') !== 'off' && !navigator.connection?.saveData) { reel = createReel(import.meta.env.BASE_URL); reel.load(ui.home, shape(), traced()); } // not for visitors who asked their browser to save data
-    $$('.finishes').forEach((bx) => { bx.innerHTML = Object.entries(FINISHES).map(([k, f]) => `<button type="button" data-v="${k}" aria-pressed="${k === ui.finish}"><i>${f.swatch.map((c) => `<b style="background:${c}"></b>`).join('')}</i><span>${f.name}<small>${f.note}</small></span></button>`).join(''); bind(bx, setFinish); });
-    walkUi = createWalkUi({ stage, ui, reduced, lenis, FINISHES, TIMES, setFinish, setLight, frame: () => ({ ...inside(ui.inTod), sx: 0, sy: 0 }), onclose: () => { const i = ids.indexOf('interiors'); if (ids[current] === 'interiors') { stage.set(FRAMES.interiors()); stage.interactive = true; } else { stage.cut(sceneOf(ids[current]), FRAMES[ids[current]]()); if (i === current) stage.walk.place(ui.inRoom); } paint(); update(); } });
-    stage.onhome = () => { paint(); update(); }; stage.onrender = drawLabels;
-    stage.onpick = (r) => { const id = ids[current]; if (id === 'explore') { ui.room = r.id; showRoom(); change(); } else if (id === 'vaastu') { const v = vaastu(ui.home, ui.facing).find((q) => q.floor === r.floor && !q.centre && q.ids.includes(r.id)); if (v) pickV(v.key); } };
-    stage.onhover = (r, spot) => { const m = $('#spot'); if (spot && spot.far > 2.5) { const p = stage.project(spot.wx, spot.wy, spot.wz), e = stage.project(spot.wx + 0.1, spot.wy, spot.wz), sz = Math.min(120, 900 / spot.far); m.style.opacity = p.front && e ? 1 : 0; m.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%) scale(${sz / 100}, ${(sz / 100) * Math.min(0.9, 5.3 / spot.far + 0.12)})`; } else m.style.opacity = 0; $('#stage').style.cursor = r || spot ? 'pointer' : ''; if (r !== ui.hover) { ui.hover = r; if (ids[current] === 'explore') tint('explore'); } };
-    stage.ondrag = () => { $('#spot').style.opacity = 0; };
-    $('#zoom').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) stage.zoom(+b.dataset.z); });
-    addEventListener('scroll', () => { remember(); update(); }, { passive: true }); addEventListener('resize', onResize); new ResizeObserver(() => measure()).observe($('main')); remember();
-    if (location.hash && performance.getEntriesByType('navigation')[0]?.type === 'navigate' && ids.includes(location.hash.slice(1))) jump(box[ids.indexOf(location.hash.slice(1))].top + 1);
-    const p = position(), id = ids[p.t > 0.5 ? p.n : p.i]; if (sceneOf(id) === 'inside') stage.walk.place(ui.inRoom); stage.first(sceneOf(id), FRAMES[id]()); update();
-    requestAnimationFrame(() => requestAnimationFrame(() => { ready = true; if (!filming) $('#loader').classList.add('done'); if (query.has('walk')) openWalk('gate'); stage.enrich(import.meta.env.BASE_URL).catch((e) => console.warn('Furniture models unavailable:', e.message)).then(() => stage.prebuild(ORDER.filter((id) => id !== ui.home).map((id) => [id, ui.facing]))); }));
-    if (import.meta.env.DEV || query.get('film') === 'off') { window.__stage = stage; const f = await import('./film.js'); window.__filmShot = f.filmShot; window.__FILM = f.FILM; window.__story = { segs: storySegs, state: storyState }; }
-  } catch (err) {
-    console.warn('3D view unavailable:', err.message); stage = null; document.body.classList.remove('loading'); document.body.classList.add('no-gl'); for (const id of ['interiors', 'society', 'enter']) $(`#${id}`).hidden = true; $$('[data-walk],[data-inside]').forEach((b) => { b.hidden = true; });
-    $('#loader').classList.add('done', 'keep'); const c = $('#plan .say'), draw = () => { $('#flatPlans')?.remove(); c.append(el(`<div id="flatPlans"><div class="miniPlan">${home().floors.map((f) => planSvg(ui.home, ui.facing, f)).join('')}</div><p>Your browser cannot show the 3D model, so here are the plans. Everything below still works.</p></div>`)); }; draw(); new MutationObserver(draw).observe(document.body, { attributeFilter: ['data-home'] });
-  }
+place(); dress(); showWalls(); new ResizeObserver(measure).observe($('main'));
+if (location.hash && performance.getEntriesByType('navigation')[0]?.type === 'navigate') goTo(location.hash.slice(1));
+requestAnimationFrame(tick);
+{ // the story's pictures are asked for once the first screen is complete, or as soon as the visitor moves
+  const go = () => { if (settled) return; settled = true; fetchFor(ids.indexOf(current || 'hero')); }; const soon = () => setTimeout(go, 150); pic.complete ? soon() : pic.addEventListener('load', soon, { once: true }); addEventListener('scroll', go, { once: true, passive: true }); setTimeout(go, 4000);
 }
-start();
+if (query.has('walk')) openWalk('gate');

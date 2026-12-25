@@ -6,7 +6,7 @@ import { N8AOPass } from 'n8ao';
 import { loadTextures, SKY } from './textures.js';
 import { createMaterials } from './materials.js';
 import { setDims } from './furniture.js';
-import { buildHouse, BASE, STOREY } from './house.js';
+import { buildHouse, BASE, STOREY, keepLoose } from './house.js';
 import { buildSite, buildYard, buildSpecimen, END } from './site.js';
 import { createSky, PAPER } from './sky.js';
 import { Walk } from './walk.js';
@@ -223,9 +223,9 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
      * Hands the scene, as it stands now, to an outside renderer (tools/export.mjs, then tools/trace.py in Blender). The shapes go in one GLB file.
      * What a GLB cannot say goes in the notes beside it: which picture files each material uses and at what size in feet, the sun, and the camera.
      */
-    async exportScene() {
+    async exportScene(roots = [house.root, yard.root, site.root], onlyVisible = true) {
       const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
-      const seen = new Map(), mats = {}, fake = new Set([M.contact, M.carShade]), roots = [house.root, yard.root, site.root], slot = (t) => (t?.userData?.file ? { file: t.userData.file, feet: t.userData.feet } : undefined);
+      const seen = new Map(), mats = {}, fake = new Set([M.contact, M.carShade]), slot = (t) => (t?.userData?.file ? { file: t.userData.file, feet: t.userData.feet } : undefined);
       for (const root of roots) root.traverse((o) => {
         if (!o.material) return; const list = [o.material].flat(); if (list.some((m) => fake.has(m))) { o.visible = false; return; } // painted-on shadows: a path tracer casts real ones
         for (const m of list) {
@@ -236,9 +236,29 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
           m.name = name;
         }
       });
-      const glb = await new GLTFExporter().parseAsync(roots, { binary: true, onlyVisible: true });
+      const glb = await new GLTFExporter().parseAsync(roots, { binary: true, onlyVisible });
       const d = sky.sun.position.clone().sub(sky.sun.target.position).normalize();
-      return { glb, notes: { home: house.id, facing: house.facing, plot: house.home.plot, W: house.home.W, D: house.home.D, tod: s.tod, sun: { dir: d.toArray(), color: sky.sun.color.toArray(), power: sky.sun.intensity }, sky: SKY, view: api.view, planted: [...site.planted, ...yard.planted], mats } };
+      return { glb, notes: { home: house.id, facing: house.facing, plot: house.home.plot, W: house.home.W, D: house.home.D, tod: s.tod, sun: { dir: d.toArray(), color: sky.sun.color.toArray(), power: sky.sun.intensity }, sky: SKY, view: api.view, planted: [...site.planted, ...yard.planted], mats,
+        rooms: house.names.flatMap((f, j) => house.levels[f].rooms.map((r) => ({ id: r.id, floor: f, outdoor: !!r.outdoor, x: r.cx - house.home.W / 2, y: house.at(j), z: house.home.D / 2 - r.cy, w: r.w, d: r.d }))) } };
+    },
+    /**
+     * The home as an architect's model, for tools/studio.py: every piece separate, and for each state (see house.set) where each piece that moves then stands.
+     * tracks: piece name to one entry per state, 0 when it is hidden or [x, y, z, sx, sy, sz, turn].
+     */
+    async exportModel(states) {
+      busy = true; keepLoose(true); const root = house.root, all = [], full = { plinth: 1, gw: 1, up: 1, uw: 1, roof: 1, furn: 1, cut: 9, explode: 0, structure: 0, lines: 0, door: 0 };
+      for (const o of house.overlays) o.removeFromParent(); root.children.filter((o) => o.material?.isShaderMaterial).forEach((o) => o.removeFromParent()); // coloured floors and the drawn plan are the page's own
+      let n = 0; root.traverse((o) => { if (o !== root) { o.name = /^door/.test(o.name) ? o.name : `p${n++}`; all.push(o); } });
+      house.set({ ...full, plinth: 0, gw: 0, up: 0, uw: 0, roof: 0, furn: 0 }); const read = (o) => (o.visible && o.scale.y > 0.0005 ? [o.position.x, o.position.y, o.position.z, o.scale.x, o.scale.y, o.scale.z, o.rotation.y].map((v) => +v.toFixed(4)) : 0), rows = states.map((q) => { house.set({ ...full, ...q }); return all.map(read); });
+      const tracks = {}; all.forEach((o, i) => { const a = JSON.stringify(rows[0][i]); if (rows.some((r) => JSON.stringify(r[i]) !== a)) { tracks[o.name] = rows.map((r) => r[i]); o.scale.set(1, 1, 1); } else if (!rows[0][i]) o.userData.never = true; });
+      const never = all.filter((o) => o.userData.never); never.forEach((o) => o.removeFromParent()); all.forEach((o) => { o.visible = true; });
+      const { glb, notes } = await api.exportScene([root, yard.root], false); return { glb, notes: { ...notes, tracks } };
+    },
+    /** The wall sample with its layers pulled apart by each of the given amounts, as exportModel gives a home. */
+    async exportWall(amounts) {
+      busy = true; const o = spec.root; o.removeFromParent(); o.position.set(0, 0, 0); o.visible = true; spec.parts.forEach((q, i) => { q.g.name = `layer${i}`; }); const tracks = Object.fromEntries(spec.parts.map((q) => [q.g.name, []]));
+      for (const v of amounts) { spec.open(v); for (const { g } of spec.parts) tracks[g.name].push([g.position.x, g.position.y, g.position.z, 1, 1, 1, 0].map((n) => +n.toFixed(4))); }
+      const { glb, notes } = await api.exportScene([o], false); return { glb, notes: { ...notes, home: 'wall', planted: [], tracks } };
     },
     /** The light and the moving parts as they stand now: the sun, how far the front door is open, and how brightly each kind of lamp glows. For tools/export.mjs. */
     get light() { const d = sky.sun.position.clone().sub(sky.sun.target.position).normalize(); return { dir: d.toArray(), color: sky.sun.color.toArray(), power: sky.sun.intensity, tod: s.tod, door: s.door, glow: { lamp: M.lamp.emissiveIntensity, nglass: M.nglass.emissiveIntensity, tower: M.tower.emissiveIntensity, tower2: M.tower2.emissiveIntensity } }; },
