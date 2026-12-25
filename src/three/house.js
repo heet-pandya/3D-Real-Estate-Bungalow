@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Kit, contactShadows } from './kit.js';
 import { furnish, viewpoint, wx, wz } from './furniture.js';
 import { pitchedRoof } from './massing.js';
-import { level, segments, freeRun, panels, HOMES } from '../core/plan.js';
+import { level, segments, freeRun, panels, doorLeaf, HOMES } from '../core/plan.js';
 import { posts, RUN, SW } from '../core/nav.js';
 import { LIB } from './models.js';
 
@@ -152,11 +152,9 @@ export function* buildHouse(id, facing, M, shell = false) {
   function opening(put, g, o, T) {
     const { a, b, sill, head } = o, f = 0.17;
     if (o.kind === 'door') {
-      const t = Math.max(T, 0.21) + 0.05, nearA = o.a - g.a <= g.b - o.b;
+      const { t, along, from, to } = doorLeaf(g, o, T);
       put('cabinet', a, a + 0.18, 0, head, -t, t); put('cabinet', b - 0.18, b, 0, head, -t, t); put('cabinet', a, b, head - 0.18, head, -t, t);
-      const into = g.neg.type === 'stair' || g.neg.type === 'foyer' || g.neg.type === 'dining' ? 1 : g.pos.type === 'stair' || g.pos.type === 'foyer' || g.pos.type === 'dining' ? -1 : g.neg.area > g.pos.area ? 1 : -1;
-      const h0 = nearA ? a + 0.18 : b - 0.33;
-      put('door', h0, h0 + 0.15, 0.05, head - 0.2, Math.min(into * t, into * (t + 2.6)), Math.max(into * t, into * (t + 2.6)));
+      put('door', along, along + 0.15, 0.05, head - 0.2, from, to);
       return;
     }
     put('frame', a, b, head - f, head, -0.15, 0.15); put('frame', a, a + f, sill, head, -0.15, 0.15); put('frame', b - f, b, sill, head, -0.15, 0.15);
@@ -319,6 +317,8 @@ export function* buildHouse(id, facing, M, shell = false) {
       lines.mesh.visible = s.lines > 0.002; lines.mat.uniforms.p.value = s.lines; lines.mat.uniforms.o.value = 1 - clamp(s.gw * 1.4); lines.mesh.position.y = 0.56 + BASE * s.plinth;
       return ch;
     },
+    /** Shows the furniture of one floor only (null: all), while a visitor is indoors and cannot see the others. */
+    focus(j) { if (this.only === j) return false; this.only = j; S.furn.forEach((f, i) => { f.root.visible = f.p > 0 && (j === null || i === j); }); return true; },
     rich: Object.keys(LIB).length > 0,
     dispose() { root.traverse((o) => { if (!o.userData.shared) o.geometry?.dispose(); if (o.userData.room) o.material.dispose(); }); lines.mat.dispose(); },
   };

@@ -26,4 +26,4 @@ async function load(loader, base, name) {
 }
 
 /** Loads every model, one at a time. wait() resolves when it is a good moment for the next one. */
-export async function loadModels(base, wait) { const loader = new GLTFLoader(); for (const n of NAMES) { await wait(); try { await load(loader, base, n); } catch (e) { console.warn(`Model ${n} did not load: ${e.message}`); } } return Object.keys(LIB).length; }
+export async function loadModels(base, wait) { const loader = new GLTFLoader(); if (!wait) { await Promise.all(NAMES.map((n) => load(loader, base, n).catch((e) => console.warn(`Model ${n} did not load: ${e.message}`)))); return Object.keys(LIB).length; } for (const n of NAMES) { await wait(); try { await load(loader, base, n); } catch (e) { console.warn(`Model ${n} did not load: ${e.message}`); } } return Object.keys(LIB).length; }

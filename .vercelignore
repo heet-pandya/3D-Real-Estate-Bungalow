@@ -4,8 +4,3 @@ docs
 tools
 tests
 *.md
-# used only by the exporters, never by the page
-public/models
-public/surf
-public/sky
-public/tex

@@ -16,11 +16,12 @@ import { HOMES } from '../core/plan.js';
 const { clamp, smoothstep, lerp } = THREE.MathUtils;
 const LAMPS = 3, STILLS = 10; // point lights in use, and refinement passes for a still picture
 
-export async function createStage(canvas, { lite, reduced, home: firstHome, facing: firstFacing }) {
+/** foot: opens straight into the walk, for visitors. { base, state, at } is where the models are, the light, and where to stand. Everything is loaded and prepared before the first picture, so nothing changes or stalls afterwards. */
+export async function createStage(canvas, { lite, reduced, home: firstHome, facing: firstFacing, foot = null }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.info.autoReset = false;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.toneMapping = foot ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping; renderer.info.autoReset = false;
   const T = { t0: performance.now() }, lap = (k) => { T[k] = Math.round(performance.now() - T.t0); };
-  const pictures = (lap('modules'), await loadTextures(lite)), M = createMaterials(pictures), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(34, 1, 0.3, 3000);
+  const pictures = (lap('modules'), (await Promise.all([loadTextures(lite), foot && loadModels(foot.base)]))[0]), M = createMaterials(pictures), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(34, 1, 0.3, 3000);
   const sky = createSky(renderer, scene, lite, pictures.sky), spec = buildSpecimen(M); scene.add(spec.root); spec.root.visible = false;
   const maxA = Math.min(renderer.capabilities.getMaxAnisotropy(), lite ? 4 : 8); for (const k in M) for (const t of ['map', 'bumpMap', 'normalMap']) if (M[k]?.[t]) M[k][t].anisotropy = maxA;
 
@@ -49,14 +50,14 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
     const key = `${id}:${facing}`, rich = Object.keys(LIB).length > 0, job = `${key}${rich}`; if (worlds.get(key)?.house.rich === rich) { const w = worlds.get(key); worlds.delete(key); worlds.set(key, w); return Promise.resolve(w); }
     if (!pending.has(job)) pending.set(job, (async () => {
       const h = HOMES[id], dims = [h.W, h.D]; lap('textures+sky'); const built = await slice(buildHouse(id, facing, M), dims, mode, key); lap('house'); setDims(...dims); const y = buildYard(id, M, built.doorX, lite); if (house) setDims(house.home.W, house.home.D);
-      let st = sites.get(id); if (!st) { st = await slice(buildSite(id, facing, M, lite), dims, mode, key); sites.set(id, st); } lap('site');
+      let st = sites.get(id); if (!st) { st = await slice(buildSite(id, facing, M, lite, !!foot), dims, mode, key); sites.set(id, st); } lap('site');
       const w = { key, id, facing, house: built, yard: y, site: st }, old = worlds.get(key); worlds.delete(key); worlds.set(key, w); pending.delete(job); if (old && old.house !== house) { old.house.dispose(); drop(old.yard.root); } return w;
     })());
     return pending.get(job);
   }
   const drop = (o) => o.traverse((c) => { if (!c.userData.shared) c.geometry?.dispose(); });
   function install(w) {
-    if (house) scene.remove(house.root, yard.root, site.root); ({ house, yard, site } = w); scene.add(house.root, yard.root, site.root); M.setStyle(house.home.style); sky.fit(64 * Math.max(1, house.home.k * 0.92)); setDims(house.home.W, house.home.D); walk.attach(house, yard); site.animate(clock); force = true; site.last = yard.last = -1; if (warmedFirst) sendAhead(); lamps.forEach((l) => { l.room = null; l.intensity = 0; });
+    if (house) scene.remove(house.root, yard.root, site.root); ({ house, yard, site } = w); scene.add(house.root, yard.root, site.root); M.setStyle(house.home.style); sky.fit(64 * Math.max(1, house.home.k * 0.92)); setDims(house.home.W, house.home.D); walk.attach(house, yard); site.animate(clock); force = true; site.last = yard.last = -1; if (warmedFirst && !foot) sendAhead(); lamps.forEach((l) => { l.room = null; l.intensity = 0; });
     // keep the last few homes ready, let go of the rest
     for (const [k, v] of worlds) { if (worlds.size <= (lite ? 2 : 7)) break; if (v === w) continue; worlds.delete(k); v.house.dispose(); drop(v.yard.root); if (![...worlds.values()].some((q) => q.id === v.id)) { drop(v.site.root); sites.delete(v.id); } }
   }
@@ -66,8 +67,8 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
   // While anything moves: one plain pass into `live`, at a size this device can hold. At rest: refined passes add up in `still`. Changes of place dissolve from `old`.
   const half = { type: THREE.HalfFloatType, depthBuffer: false }, live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat }), sum = [new THREE.WebGLRenderTarget(1, 1, half), new THREE.WebGLRenderTarget(1, 1, half)], olds = [new THREE.WebGLRenderTarget(1, 1, half), new THREE.WebGLRenderTarget(1, 1, half)];
   const VS = 'varying vec2 u; void main(){ u=uv; gl_Position=vec4(position.xy,0.,1.); }';
-  const show = new FullScreenQuad(new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: VS, uniforms: { live: { value: live.texture }, still: { value: null }, old: { value: olds[0].texture }, q: { value: 1 }, k: { value: 0 }, d: { value: 0 }, px: { value: new THREE.Vector2() }, look: { value: 1 } },
-    fragmentShader: `uniform sampler2D live, still, old; uniform float q,k,d,look; uniform vec2 px; varying vec2 u;
+  const show = new FullScreenQuad(new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: VS, uniforms: { live: { value: live.texture }, still: { value: null }, old: { value: olds[0].texture }, q: { value: 1 }, k: { value: 0 }, d: { value: 0 }, px: { value: new THREE.Vector2() }, look: { value: 1 }, rich: { value: 0 } },
+    fragmentShader: `uniform sampler2D live, still, old; uniform float q,k,d,look,rich; uniform vec2 px; varying vec2 u;
       vec3 at(vec2 p){ return texture2D(live, clamp(p, px, vec2(q)-px)).rgb; } float lum(vec3 c){ float l=dot(c,vec3(.3,.59,.11)); return l/(1.+l); }
       vec3 soft(){ // smooths jagged edges in the moving picture
         vec2 p=u*q, t=px*2.; vec3 m=at(p); float M=lum(m), a=lum(at(p+t*vec2(-.5,-.5))), b=lum(at(p+t*vec2(.5,-.5))), c=lum(at(p+t*vec2(-.5,.5))), e=lum(at(p+t*vec2(.5,.5))), lo=min(M,min(min(a,b),min(c,e))), hi=max(M,max(max(a,b),max(c,e)));
@@ -78,6 +79,9 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
         gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
+      #ifdef TONE_MAPPING
+        if(rich>.5){ vec3 z=clamp(gl_FragColor.rgb,0.,1.); z=mix(z, z*z*(3.-2.*z), .5); float y=dot(z,vec3(.3,.59,.11)); gl_FragColor.rgb=clamp(mix(vec3(y),z,1.24),0.,1.); } // the walk: AgX keeps lamps and windows from burning out, and this gives its tones back their depth
+      #endif
     }` }));
   const addUp = new FullScreenQuad(new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: VS, uniforms: { a: { value: null }, b: { value: null }, w: { value: 1 } }, fragmentShader: 'uniform sampler2D a,b; uniform float w; varying vec2 u; void main(){ vec3 n=min(texture2D(b,u).rgb, vec3(24.)); gl_FragColor=vec4(w>=1. ? n : mix(texture2D(a,u).rgb, n, w),1.); }' }));
   let composer = null, ao, bloom, fine = false;
@@ -105,7 +109,7 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
     let moving = false; const damp = (o, k, g, l) => { const d = g - o[k]; if (!d) return; if (Math.abs(d) < (k === 'r' || k[0] === 't' ? 0.004 : 0.0008)) { o[k] = g; moving = true; return; } o[k] += d * (1 - Math.exp(-l * dt)); moving = true; };
     for (const k in goal) damp(s, k, goal[k], reduced ? 40 : k === 'tod' ? 3 : 7.5);
     damp(drag, 'az', drag.gAz, 11); damp(drag, 'el', drag.gEl, 11); damp(drag, 'zoom', drag.gZoom, 11);
-    if (scn === 'inside') { if (walk.step(dt, reduced)) moving = true; goal.door = doorOpen(); } else goal.door = 0;
+    if (scn === 'inside') { if (walk.step(dt, reduced)) moving = true; goal.door = doorOpen(); const r = walk.room(), to = r && !r.outdoor ? 1 : 0; if (Math.abs(to - indoors) > 0.004) { indoors += (to - indoors) * (1 - Math.exp(-dt * 1.7)); moving = true; } else indoors = to; } else goal.door = 0;
     const sg = want ? 0 : 1; if (swap !== sg) { swap = clamp(swap + Math.sign(sg - swap) * dt * (reduced ? 20 : 1.15), 0, 1); moving = true; if (swap === 0 && want && worlds.has(want)) { install(worlds.get(want)); want = null; api.onhome?.(); } }
     for (const l of lamps) if (Math.abs(l.want - l.intensity) > 0.4) { l.intensity += (l.want - l.intensity) * (1 - Math.exp(-6 * dt)); moving = true; }
     if (fade > 0) { fade = Math.max(0, fade - dt / 0.55); awake = Math.max(awake, 1); }
@@ -121,6 +125,7 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
     for (const l of lamps) { if (l.free && l.intensity < 1 && left.length) { l.room = left.shift(); l.free = false; const [r, n] = l.room, j = house.names.indexOf(n); l.position.set(r.cx - house.home.W / 2, house.at(j) + 8.2, house.home.D / 2 - r.cy); } l.want = l.free || !l.room ? 0 : (inside ? 105 * clamp(l.room[0].area / 210, 0.35, 1.2) : 150) * day * b.gw * (s.structure > 0.5 || s.explode > 0.02 ? 0 : 1); if (force) l.intensity = l.want; }
   }
   function apply() {
+    if (foot && scn === 'inside') { const R = walk.route, r = walk.room(); if (house.focus(r && !r.outdoor && !(R && R.q.some((q) => q[3] !== walk.floor)) ? walk.floor : null)) force = true; } // from inside a room only this floor's furniture can be seen
     const b = { ...s }; if (swap < 1) { const q = (a, z) => smoothstep(swap, a, z); b.roof = Math.min(s.roof, q(0.7, 1)); b.furn = Math.min(s.furn, q(0.6, 1)); b.uw = Math.min(s.uw, q(0.45, 0.8)); b.up = Math.min(s.up, q(0.35, 0.6)); b.gw = Math.min(s.gw, q(0, 0.45)); } // upper parts leave first and return last
     const inside = scn === 'inside', wall = scn === 'wall'; let shadow = house.set(b) || force;
     shadow = sky.update(s.tod, house.facing, wall ? 1 : s.sheet, wall ? 600 : 0, Math.abs(goal.tod - s.tod) < 0.001) || shadow;
@@ -129,7 +134,8 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
     const g = wall ? 0 : s.site; if (site.last !== g || force) { site.last = yard.last = g; for (const o of [site.grow, yard.root]) { o.scale.y = Math.max(g, 0.001); o.visible = g > 0.01; } shadow = true; }
     const sh = wall ? 1 : s.sheet; site.flat.visible = sh < 0.995; sheet.visible = sh > 0.004; sheet.material.uniforms.o.value = sh; shade.visible = sh > 0.05; shade.material.opacity = 0.3 * sh;
     bounce.intensity = 1.15 * s.inside * (0.3 + 0.7 * (1 - clamp(s.tod - 1, 0, 1))); M.lamp.emissiveIntensity = 0.7 + sky.v.lamp * 3.4; scene.environmentIntensity = sky.v.env * (1 - 0.4 * s.inside); light(b);
-    if (shadow) dirty = true; const need = inside || (s.tod > 1.15 && sh < 0.5), on = ready[need] ? need : !need; if (lamps[0].visible !== on) lamps.forEach((l) => { l.visible = on; }); if (dirty && (tick % 2 === 0 || awake < 3)) { renderer.shadowMap.needsUpdate = true; dirty = false; } // shadows every other frame while building
+    if (foot && inside) { const dark = clamp(s.tod - 1, 0, 1); scene.environmentIntensity = sky.v.env * lerp(lerp(0.62, 0.46, dark), lerp(0.6, 0.17, dark), indoors); bounce.intensity = lerp(0.25, lerp(1.0, 0.42, dark), indoors); bounce.color.setHex(dark > 0.5 ? 0xffe2c0 : 0xffffff); M.lamp.emissiveIntensity = 0.8 + sky.v.lamp * 1.9; renderer.toneMappingExposure = sky.v.exp * lerp(lerp(1.15, 1.2, dark), lerp(1.25, 1.12, dark), indoors); }
+    if (shadow) dirty = true; const need = inside || (s.tod > 1.15 && sh < 0.5), on = ready[need] ? need : !need; if (lamps[0].visible !== on) lamps.forEach((l) => { l.visible = on; }); if (foot && shaded && dirty) { late = true; dirty = false; } if (dirty && (tick % 2 === 0 || awake < 3)) { shaded = true; renderer.shadowMap.needsUpdate = true; dirty = false; } // shadows every other frame while building
     // camera
     const portrait = cam.aspect < 1; ox = s.sx; oy = s.sy;
     if (shot) { cam.position.set(...shot.pos); cam.up.set(0, 1, 0); tmp.set(...shot.look); cam.lookAt(tmp); cam.fov = shot.fov; cam.near = 2; ox = shot.sx; oy = shot.sy; }
@@ -143,7 +149,7 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
       const wide = A > ref ? 2 * Math.atan(Math.tan((s.fov * Math.PI) / 360) * ref / A) * 180 / Math.PI : s.fov; cam.fov = lerp(s.fov, wide, s.cover);
       ox = s.sx * lerp(1, A < ref ? ref / A : 1, s.cover); oy = s.sy * lerp(1, A > ref ? A / ref : 1, s.cover);
     }
-    show.material.uniforms.look.value = 1 - sh; aimCamera(0, 0); if (ao) { bloom.strength = 0.2 * (1 - sh); ao.configuration.aoRadius = inside ? 2 : 3.4; } force = false;
+    show.material.uniforms.look.value = 1 - sh; aimCamera(0, 0); show.material.uniforms.rich.value = foot ? 1 : 0; if (ao) { bloom.strength = foot ? 0.05 : 0.2 * (1 - sh); ao.configuration.aoRadius = inside ? 2 : 3.4; } force = false;
   }
   let ox = 0, oy = 0;
   function aimCamera(jx, jy) { cam.setViewOffset(W, H, -ox * W + jx / R, oy * H + jy / R, W, H); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); }
@@ -155,15 +161,17 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
     const u = addUp.material.uniforms; u.a.value = sum[0].texture; u.b.value = src; u.w.value = 1 / (stills + 1); renderer.setRenderTarget(sum[1]); addUp.render(renderer); sum.reverse(); stills++; aimCamera(0, 0);
   }
 
+  let pace = 1 / 60, indoors = 0, late = false, shaded = false;
   function loop(now) {
     requestAnimationFrame(loop); const raw = Math.max(0, now - last); last = now; if (paused || document.hidden || busy) return;
-    const dt = Math.min(raw / 1000, 0.05); frame(dt); if (step(dt) || force) awake = 3; tick++;
+    const now_ = Math.min(raw / 1000, 0.05); pace += (now_ - pace) * (scn === 'inside' ? 0.18 : 1); const dt = pace; frame(dt); // while walking, small differences between frames are evened out, so the steps are too
+    if (step(dt) || force) awake = 3; tick++;
     if (awake > 0) {
       awake--; rest = 0; if (stills && !fade) stills = 0; stills = 0; apply(); renderer.info.reset();
       const w = Math.floor(live.width * scale), h = Math.floor(live.height * scale); live.viewport.set(0, 0, w, h); live.scissor.set(0, 0, w, h); live.scissorTest = true; renderer.setRenderTarget(live); renderer.render(scene, cam); put(null, smooth(fade)); api.onrender?.();
       // Hold the frame rate by changing the size of the moving picture. The canvas itself never changes.
       if (raw < 120) { avg += (raw - avg) * 0.08; if (++calm > 14) { if (avg > 21 && scale > 0.5) { scale = Math.max(0.5, scale * (avg > 30 ? 0.86 : 0.94)); calm = 0; avg = Math.min(avg, 19); } else if (avg < 17.4 && scale < 1 && calm > 240) { scale = Math.min(1, scale * 1.05); calm = 120; } } }
-    } else if (stills < STILLS && (rest += raw) > 160) { drawStill(); put(null, 0); }
+    } else if (stills < STILLS && (rest += raw) > 160) { if (late) { renderer.shadowMap.needsUpdate = true; late = false; } drawStill(); put(null, 0); }
   }
   const smooth = (t) => t * t * (3 - 2 * t);
 
@@ -317,9 +325,9 @@ export async function createStage(canvas, { lite, reduced, home: firstHome, faci
     await begin(first); lap('programs');
     let t = performance.now(); const pause = async () => { if (performance.now() - t > 24) { await breathe(); t = performance.now(); } };
     for (const g of all) if (g.seen) { drawSample(g.mesh, first); await pause(); } lap('in view');
-    ready[first] = true; force = true; dirty = true; try { apply(); drawStill(); put(null, 0); } catch { /* the sharpening pass prepares itself later */ } stills = 0; force = true; lap('sharpening'); warmedFirst = true; await sendAhead(true); lap('pieces');
+    ready[first] = true; force = true; dirty = true; try { apply(); drawStill(); put(null, 0); } catch { /* the sharpening pass prepares itself later */ } stills = 0; force = true; lap('sharpening'); warmedFirst = true; if (foot) { api.warmed = true; return; } await sendAhead(true); lap('pieces');
     (async () => { for (const lit of [first, !first]) { if (lit !== first) { await atRest(); await begin(lit); force = true; } for (const g of all) if (lit !== first || !g.seen) { await atRest(); drawSample(g.mesh, lit); await breathe(); } ready[lit] = true; } api.warmed = true; wake(); })();
   }
-  M.clock.value = END; sky.clock(END);
+  M.clock.value = END; sky.clock(END); if (foot) { scn = 'inside'; Object.assign(goal, foot.state); Object.assign(s, goal); walk.place(foot.at); const r = walk.room(); indoors = r && !r.outdoor ? 1 : 0; }
   resize(); apply(); busy = true; lap('built'); await warm(); api.timings = T; busy = false; last = performance.now(); requestAnimationFrame(loop); return api;
 }

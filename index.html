@@ -114,11 +114,15 @@
     <div id="closing" aria-hidden="true"><img id="closingPic" alt="" loading="lazy" decoding="async"></div>
   </main>
 
-  <div id="tour" class="inside" role="dialog" aria-modal="true" aria-label="Look around inside the home" hidden>
-    <canvas id="pano" aria-label="The room around you. Drag to look around."></canvas><div id="tDoors"></div>
-    <div class="where"><b id="tName"></b><span id="tSize"></span></div><button id="tOut" class="btn small" type="button">Leave</button>
-    <aside><div class="seg" id="tFloors" role="group" aria-label="Floor"></div><div id="tMap" class="miniPlan"></div><div id="tRooms" class="chips"></div></aside>
-    <p id="tHint">Drag to look around. Tap a doorway to step through it.</p>
+  <div id="walk" role="dialog" aria-modal="true" aria-label="Walk through the home" hidden>
+    <canvas id="stage" aria-label="Live view of the home"></canvas><div id="spot" aria-hidden="true"></div>
+    <div id="walkWait" role="status"><img id="walkStill" alt=""><p>Opening the front door</p></div>
+    <div class="where"><b id="wName"></b><span id="wSize"></span></div>
+    <button id="wOut" class="btn small" type="button">Leave</button>
+    <aside><div class="seg" id="wFloors" role="group" aria-label="Floor"></div><div id="wMap" class="miniPlan"></div><button id="wList" type="button" aria-expanded="false">Rooms</button><div id="wRooms" class="chips"></div></aside>
+    <p id="wHint"></p>
+    <div class="wBar"><button id="wTour" class="btn small" type="button">Guided tour</button><label><span>Light</span><select id="wTime" aria-label="Light"></select></label><label><span>Finish</span><select id="wFinish" aria-label="Finish"></select></label></div>
+    <button id="wGo" type="button" aria-label="Hold to walk forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l7 8h-4.5v8h-5v-8H5z"/></svg></button>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>

@@ -33,17 +33,18 @@ Each home has an east and a south plan. North is the mirror image of east, and w
 
 ## How the page works
 
-What a visitor sees is pictures, rendered ahead of time in Blender's path tracer from the same homes the site describes. Light bounces, glass reflects, lawns have blades. Showing them costs a phone or a laptop almost nothing, so the page opens at once and scrolls smoothly. Only the plan is drawn live, as a line drawing that lies exactly on the floor of the pictures. The page contains no 3D engine; the one in `src/three` is used by the exporters alone.
+What a visitor sees is pictures, rendered ahead of time in Blender's path tracer from the same homes the site describes. Light bounces, glass reflects, lawns have blades. Showing them costs a phone or a laptop almost nothing, so the page opens at once and scrolls smoothly. The plan is drawn live, as a line drawing that lies exactly on the floor of the pictures.
+
+"Walk inside" is live 3D, for all five homes: walk with W A S D or by clicking the floor, look around by dragging, pick a room from the map or take the guided tour. The 3D engine (`src/walk.js`, `src/three`) and its models are only downloaded when someone is about to walk in, so the page itself stays light. The opening photograph moves towards the house while the home is prepared, then dissolves into the live view at the same dusk. `tests/walk.test.js` walks from the gate to every room, frame by frame, in every home and facing.
 
 | On the page | Pictures | Rendered by |
 | --- | --- | --- |
 | Opening: evening falls and the lamps come on | `public/m/<home>/evening-*` | `tools/evening.py` |
 | The home built up from its plan, turned by hand, cut open, by facing, for Vaastu | `public/m/<home>/<facing>-<set>-*.bin` | `tools/studio.py` |
 | Rooms, one photograph each | `room-*.webp` | `tools/evening.py --rooms --stills` |
-| "Walk inside": from the gate through every room, all the way round | `pano-*.webp` | `tools/evening.py --rooms` |
 | What a wall is made of | `public/m/wall` | `tools/studio.py` |
 
-`src/pictures.json` lists what each home has. A chapter whose pictures are missing steps aside, a view without a picture shows the plan drawing, and "Walk inside" appears for a home once its main rooms are ready.
+`src/pictures.json` lists what each home has. A chapter whose pictures are missing steps aside, and a view without a picture shows the plan drawing.
 
 ## Making the pictures
 
@@ -53,7 +54,7 @@ What a visitor sees is pictures, rendered ahead of time in Blender's path tracer
 
 - It can be stopped and started at any time; finished pictures are kept. Progress is in `assets-src/render.log`.
 - It needs Blender 5.2 (`BLENDER`, by default `render-tools/blender/...` in your user folder), a graphics chip Cycles can use, `puppeteer-core` (`PUPPETEER` = path to its entry file) with Chrome or Edge (`BROWSER`), and Python with Pillow, numpy and imageio-ffmpeg.
-- After changing how a home looks or its plan, delete that home's folders under `assets-src/export`, `studio`, `evening`, `rooms` and `panos`, and run it again. `npm test` fails if the pictures on the page were made from other cameras than the page expects.
+- After changing how a home looks or its plan, delete that home's folders under `assets-src/export`, `studio`, `evening` and `rooms`, and run it again. `npm test` fails if the pictures on the page were made from other cameras than the page expects.
 - Cameras for the model views are in `src/core/shots.js`, shared by the renderer and the page. The viewpoint of each opening is in `tools/views.json`; which rooms are shown is in `tools/rooms.json`.
 - The opening is not filmed frame by frame: `evening.py` renders the late sun, the evening sky and three groups of lamps once each, and adds them up in changing amounts. Five renders give a film of any length.
 - The scanned trees and plants (14 models, 384 MB, CC0) come from `python -I tools/fetch-nature.py` and are not part of the site.

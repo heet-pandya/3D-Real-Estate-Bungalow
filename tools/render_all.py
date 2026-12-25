@@ -47,7 +47,7 @@ def stills(h, f='E'):
 STORY = ['land', 'rise', 'up', 'done']; TOOLS = ['ground', 'first', 'second', 'all', 'open', 'face', 'frame', 'v-ground', 'v-first', 'v-second']; rest = HOMES[1:]
 # What a visitor misses most comes first: the walk inside, something in every section of every home, then the turning models and the build-up stories.
 JOBS = [evening('garden', 'wide'), studio('garden', 'E', STORY), stills('garden'), wall(), *[evening(h, 'wide') for h in rest], *[mask(h, 'wide') for h in HOMES], *[studio('garden', f) for f in 'NSW'],
-        *[stills(h) for h in rest], *[inside(h, False, True) for h in HOMES], *[q for h in HOMES for q in (evening(h, 'tall'), mask(h, 'tall'))], *[studio(h, f) for h in rest for f in 'NSW'], *[inside(h, True) for h in HOMES], studio('garden', 'E'), *[inside(h, False) for h in HOMES], *[studio(h, 'E') for h in rest]]
+        *[stills(h) for h in rest], *[q for h in HOMES for q in (evening(h, 'tall'), mask(h, 'tall'))], *[studio(h, f) for h in rest for f in 'NSW'], *[inside(h, True) for h in HOMES], studio('garden', 'E'), *[studio(h, 'E') for h in rest]]
 if '--list' in sys.argv: [print('done ' if d() else 'left ', n) for n, d, _ in JOBS]; sys.exit()
 say('run started'); t0 = time.time()
 for name, done, go in JOBS:

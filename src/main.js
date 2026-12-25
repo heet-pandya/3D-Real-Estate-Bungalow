@@ -9,7 +9,6 @@ import { LAYERS } from './core/layers.js';
 import { planSvg } from './ui/planSvg.js';
 import { createFrames } from './ui/frames.js';
 import { project, lay, unlay } from './ui/place.js';
-import { createTour } from './ui/tour.js';
 
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)], BASE = import.meta.env.BASE_URL;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, coarse = matchMedia('(pointer: coarse)').matches, query = new URLSearchParams(location.search), saving = !!navigator.connection?.saveData;
@@ -164,7 +163,7 @@ const change = () => { dirty = true; };
 
 // ---------- the five homes ----------
 const facts = (id) => { const h = HOMES[id], a = areas(id, 'E'); return [['Home', h.bhk], ['Indoor area', `${num(a.indoor)} sq ft`], ['Floors', ['One', 'Two', 'Three'][h.floors.length - 1]], ['Plot', `${feet(h.W + 2 * h.plot.side)} × ${feet(Math.round(h.D + h.plot.front + h.plot.back))}`]]; };
-$('#cards').innerHTML = ORDER.map((id) => { const h = HOMES[id], f = facts(id), pic = PICTURES[id]?.evening ? `<img src="${BASE}m/${id}/card.webp" alt="${h.name} at dusk, computer generated" width="1200" height="675" loading="lazy" decoding="async">` : `<div class="miniPlan">${planSvg(id, 'E', 'ground')}</div>`; return `<article data-id="${id}"><div class="pic">${pic}</div><h3>${h.name}</h3><p class="place">${h.place}</p><p>${h.line}</p><p class="facts">${f[0][1]}, ${f[1][1]}, ${f[3][1]} plot</p><div class="row"><button class="btn" type="button" data-pick="${id}">See this home</button>${PICTURES[id]?.panos ? `<button class="btn line" type="button" data-inside="${id}">Walk inside</button>` : ''}</div></article>`; }).join('');
+$('#cards').innerHTML = ORDER.map((id) => { const h = HOMES[id], f = facts(id), pic = PICTURES[id]?.evening ? `<img src="${BASE}m/${id}/card.webp" alt="${h.name} at dusk, computer generated" width="1200" height="675" loading="lazy" decoding="async">` : `<div class="miniPlan">${planSvg(id, 'E', 'ground')}</div>`; return `<article data-id="${id}"><div class="pic">${pic}</div><h3>${h.name}</h3><p class="place">${h.place}</p><p>${h.line}</p><p class="facts">${f[0][1]}, ${f[1][1]}, ${f[3][1]} plot</p><div class="row"><button class="btn" type="button" data-pick="${id}">See this home</button><button class="btn line" type="button" data-inside="${id}">Walk inside</button></div></article>`; }).join('');
 $('#cards').addEventListener('click', (e) => { const b = e.target.closest('[data-pick],[data-inside]'); if (!b) return; setHome(b.dataset.pick ?? b.dataset.inside); goTo('hero'); if (b.dataset.inside) openWalk('gate'); });
 
 { // the finder: only what is true of each home, no prices and no invented figures
@@ -175,7 +174,6 @@ $('#cards').addEventListener('click', (e) => { const b = e.target.closest('[data
 }
 const floorName = (f) => (top() > 2 ? FLOOR_NAMES[f].replace(' floor', '') : FLOOR_NAMES[f]); // three floors and "Whole home" must fit on one line
 function dress() { // words, plans and pictures for the chosen home
-  document.body.classList.toggle('no-walk', !pics().panos);
   const h = home(), a = areas(ui.home, ui.facing); cams = {}; last.model = null; last.door = null; fade = null; frames.held.clear(); frames.only(ui.home); $('#rooms').innerHTML = ''; shownRoom = ''; labelled = ''; drawnTint = ''; ui.turn = 0; pen.clearRect(0, 0, 1280, 960);
   $('#heroName').textContent = `${h.name}, ${h.place.toLowerCase()}`; $('#heroLine').textContent = h.line; for (const n of $$('[data-story]')) n.textContent = h.story[n.dataset.story]; $('#upTitle').textContent = top() > 2 ? 'Two floors above' : 'A floor for the family';
   $('#floors').innerHTML = buttons([['all', 'Whole home'], ...h.floors.map((f) => [f, floorName(f)])], ui.floor); $('#vfloor').innerHTML = buttons(h.floors.map((f) => [f, floorName(f)]), ui.vfloor); $('#vfloor').hidden = top() < 2;
@@ -235,14 +233,20 @@ function showWalls() {
 bind($('#wmode'), (v) => { ui.wmode = v; showWalls(); change(); });
 bind($('#roomChips'), (v) => goTo('interiors', (rooms().indexOf(v) + 0.5) / rooms().length));
 
-// ---------- walking inside: every room as a picture that goes all the way round ----------
-let tour = null, walking = false;
-function openWalk(at) {
-  const list = pics().panos; if (walking || !list) return;
-  tour ??= createTour({ root: $('#tour'), base: BASE, reduced, onleave: () => { document.documentElement.classList.remove('lock'); document.body.classList.remove('walking'); lenis?.start(); walking = false; dirty = true; } }); if (!tour) { goTo('interiors'); return; }
-  walking = true; document.documentElement.classList.add('lock'); document.body.classList.add('walking'); lenis?.stop(); tour.enter(ui, list, at === 'gate' ? 'out:gate' : at);
+// ---------- walking inside ----------
+let walk = null, walking = false, engine = null; const loadWalk = () => (engine ??= import('./walk.js')), wait_ = (ms) => new Promise((q) => setTimeout(q, ms));
+/** The photograph moves towards the home while the live home is prepared behind it, then dissolves into it. */
+async function openWalk(at) {
+  if (walking) return; walking = true; const bx = $('#walk'), wait = $('#walkWait'), pictured = at !== 'gate' && rooms().includes(at); $('#walkStill').src = pictured ? `${BASE}m/${ui.home}/room-${at.replace(':', '-')}.webp` : `${lit(ui.home)}.webp`;
+  wait.classList.remove('done', 'going'); void wait.offsetWidth; wait.classList.add('going'); $('p', wait).textContent = at === 'gate' ? 'Opening the front door' : 'Stepping inside'; bx.classList.add('away'); bx.hidden = false; void bx.offsetWidth; bx.classList.remove('away'); document.documentElement.classList.add('lock'); lenis?.stop();
+  const close = async () => { bx.classList.add('away'); await wait_(reduced ? 0 : 400); bx.hidden = true; bx.classList.remove('away'); document.documentElement.classList.remove('lock'); document.body.classList.remove('walking'); lenis?.start(); walking = false; dirty = true; };
+  try {
+    const { createWalk } = await loadWalk(); await wait_(reduced ? 0 : 450); // let the picture settle before the heavy work begins
+    walk ??= await createWalk({ ui, at, lite: coarse || innerWidth < 820 || (navigator.deviceMemory ?? 8) <= 4, reduced, lenis, base: BASE, onclose: () => shut() }); if (import.meta.env.DEV) window.__walk = walk; await walk.enter(at); wait.classList.add('done'); if (at === 'gate') setTimeout(() => walk.lead(), 1500);
+  } catch (e) { console.warn('Live walk unavailable:', e.message); $('p', wait).textContent = 'This browser cannot open the live walk.'; await wait_(2600); await close(); }
 }
-$$('[data-walk]').forEach((b) => b.addEventListener('click', () => openWalk(b.dataset.walk === 'here' ? ui.inRoom : 'gate')));
+const shut = async () => { const bx = $('#walk'); bx.classList.add('away'); await wait_(reduced ? 0 : 400); bx.hidden = true; bx.classList.remove('away'); walking = false; dirty = true; };
+$$('[data-walk]').forEach((b) => { b.addEventListener('click', () => openWalk(b.dataset.walk === 'here' ? ui.inRoom : 'gate')); b.addEventListener('pointerenter', loadWalk, { once: true }); });
 
 // ---------- enquiry ----------
 document.title = `${config.brand} | Walk through your bungalow before it is built`; $$('[data-brand]').forEach((n) => { n.textContent = config.brand; });

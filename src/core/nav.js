@@ -1,5 +1,5 @@
 // Walking: a half-foot grid per floor, shortest paths on it, and the staircase between floors. Plan coordinates, in feet.
-import { passage } from './plan.js';
+import { passage, doorLeaf } from './plan.js';
 
 const C = 0.5, WALL = 1, SOFT = 2, BODY = 0.75;
 export const RUN = 10.8, SW = 7.3, TREAD = 0.8; // staircase: length kept clear, width of both flights, step depth
@@ -41,7 +41,7 @@ export class Grid {
       }
     }
     if (from[t] < 0 && t !== s) return null;
-    const raw = []; for (let n = t; n >= 0; n = from[n]) raw.push([this.x0 + ((n % w) + 0.5) * C, this.y0 + (((n / w) | 0) + 0.5) * C]); raw.reverse(); raw.push([bx, by]);
+    const raw = []; for (let n = t; n >= 0; n = from[n]) raw.push([this.x0 + ((n % w) + 0.5) * C, this.y0 + (((n / w) | 0) + 0.5) * C]); raw.reverse(); if (this.at(ax, ay) !== WALL) raw.unshift([ax, ay]); raw.push([bx, by]);
     // pull the string tight
     const out = [raw[0]]; let i = 0; while (i < raw.length - 1) { let j = raw.length - 1; while (j > i + 1 && !this.ray(...raw[i], ...raw[j]).clear) j--; out.push(raw[j]); i = j; } return out;
   }
@@ -51,6 +51,7 @@ export class Grid {
 export function buildGrid(lv, o) {
   const { W, D } = lv, out = lv.floor === 'ground', g = out ? new Grid(-o.side, -o.front - 9, W + o.side, D + o.back) : new Grid(0, 0, W, D);
   for (const [xa, ya, xb, yb] of o.boxes) g.fill(xa, ya, xb, yb, SOFT, 0.45);
+  for (const s of lv.segs) for (const q of s.openings ?? []) if (q.kind === 'door' && s.neg && s.pos) { const l = doorLeaf(s, q, s.thick / 2), [x0, x1, y0, y1] = s.axis === 'v' ? [s.c + l.from, s.c + l.to, l.along, l.along + 0.15] : [l.along, l.along + 0.15, s.c + l.from, s.c + l.to]; g.fill(x0, y0, x1, y1, SOFT, 0.45); } // open doors: walked around, not through
   for (const s of lv.segs) {
     const solid = (a, b, t = s.thick / 2) => { if (b > a) s.axis === 'v' ? g.fill(s.c - t, a, s.c + t, b, WALL, BODY) : g.fill(a, s.c - t, b, s.c + t, WALL, BODY); };
     if (s.kind === 'open' || s.kind === 'none') continue;

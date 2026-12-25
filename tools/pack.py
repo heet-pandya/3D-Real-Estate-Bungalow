@@ -55,15 +55,6 @@ def main():
                     done.append(k); os.makedirs(os.path.dirname(dst), exist_ok=True)
                     if not os.path.exists(dst) or os.path.getmtime(dst) < os.path.getmtime(src): Image.open(src).convert('RGB').save(dst, quality=80, method=6)
                 if len(done) >= 4: me['rooms'] = done
-                at = {f['key']: f['view'] for f in note['frames']}; foyer = next(r for r in note['rooms'] if r['id'] == 'foyer'); at['out:gate'] = {'pos': [foyer['x'], 5.6, note['D'] / 2 + note['plot']['front'] + 5], 'dir': [0, 0, -1]}; out = {}
-                for k in ['out:gate', *ORDER]:
-                    src = os.path.join(SRC, 'panos', h, k.replace(':', '-') + '.png')
-                    if k not in at or not os.path.exists(src): continue
-                    p, d = at[k]['pos'], at[k]['dir']; out[k] = [round(p[0] + note['W'] / 2, 2), round(note['D'] / 2 - p[2], 2), round(float(np.arctan2(-d[0], -d[2])), 3)]
-                    for tier, w in (('l', 4608), ('s', 3072)):
-                        dst = os.path.join(OUT, h, f"pano-{k.replace(':', '-')}-{tier}.webp"); os.makedirs(os.path.dirname(dst), exist_ok=True)
-                        if not os.path.exists(dst) or os.path.getmtime(dst) < os.path.getmtime(src): im = Image.open(src).convert('RGB'); (im if im.width == w else im.resize((w, w // 2), Image.LANCZOS)).save(dst, quality=80 if tier == 'l' else 77, method=5)
-                if len(out) >= 5 and 'out:gate' in out: me['panos'] = out  # the walk opens with the main rooms; the others join as they are finished
             for shape in ('wide', 'tall'):
                 d = os.path.join(SRC, 'evening', f'{h}-{shape}', 'frames'); files = pngs(d); base = os.path.join(OUT, h, f'evening-{shape}')
                 if len(files) < 120: continue

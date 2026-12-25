@@ -2,6 +2,11 @@ import { HOMES, ORDER } from '../data/homes.js';
 
 export { HOMES, ORDER };
 export const OUTDOOR = new Set(['sitout', 'verandah', 'balcony', 'terrace', 'court']);
+/** The leaf of an inside door, which stands open at a right angle: where it starts along the wall, and from where to where it reaches out (towards g.pos when positive). T: half the wall's thickness. */
+export function doorLeaf(g, o, T) {
+  const t = Math.max(T, 0.21) + 0.05, hall = (r) => ['stair', 'foyer', 'dining'].includes(r?.type), into = hall(g.neg) ? 1 : hall(g.pos) ? -1 : g.neg.area > g.pos.area ? 1 : -1;
+  return { t, along: o.a - g.a <= g.b - o.b ? o.a + 0.18 : o.b - 0.33, from: Math.min(into * t, into * (t + 2.6)), to: Math.max(into * t, into * (t + 2.6)) };
+}
 export const FLOOR_NAMES = { ground: 'Ground floor', first: 'First floor', second: 'Second floor' };
 export const facingsOf = (id) => ['N', 'E', 'S', 'W'].filter((f) => HOMES[id].facings[f]);
 export const isOutdoor = (r) => !!r && OUTDOOR.has(r.type);

@@ -155,7 +155,7 @@ export function furnish(k, room, segs, y, look = {}) {
       wall(r, off + 5.3, () => { if (room.area > 380 ? k.model('modern_coffee_table_02') : k.model('modern_coffee_table_01', { ry: Math.PI / 2 })) k.model('ceramic_vase_01', { x: room.area > 380 ? 0.9 : 1.1, y: room.area > 380 ? 1.21 : 1.28, s: 0.8 }); else O.table(k); }, at);
       if (dep > 13) for (const s of [-1, 1]) { const [x, z] = against(r, at + s * 2.4, off + 9.6); k.place(x, y, z, ROT[r.side] + Math.PI - s * 0.22); if (!k.model('modern_arm_chair_01', { back: true })) O.armchair(k); }
       mid(() => k.model('ceiling_fan', { y: 10.3, floor: false }));
-      if (r.glazed < 1) wall(r, 0.42, () => O.art(k, 4.4, 2.9), at);
+      { const w = Math.min(4.4, 2 * Math.min(at - r.a, r.b - at) - 0.8); if (r.glazed < 1 && w > 2) wall(r, 0.42, () => O.art(k, w, 2.9 * Math.min(1, w / 3.4)), at); } // never wider than the wall it hangs on
       if (r.len > sofa + 2.4) wall(r, off + 1.2, () => O.lamp(k), at + sofa / 2 + 0.9);
       const o = runs[OPP[r.side]]; if (o.len > 6 && o.glazed < 3 && room.type === 'living') wall(o, 0.25, () => O.media(k, Math.min(8, o.len - 0.6)));
       const e = best(3, [r.side, OPP[r.side]]); if (e.len > 3) wall(e, 1.4, () => k.model('potted_plant_02', { s: 1.7 }) || O.plant(k, 1.35), e.b - 1.6);

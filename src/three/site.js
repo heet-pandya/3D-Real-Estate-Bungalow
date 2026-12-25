@@ -66,7 +66,8 @@ const plane = (parent, mat, x0, z0, x1, z1, y, cast) => { const g = new THREE.Pl
 export const END = 11;
 
 /** Everything around the plot. Depends on where the home is: street, sea, city, farm or estate. */
-export function* buildSite(id, facing, M, lite) {
+/** near: only what a visitor on foot can see, with a belt of trees where the city would stand. Lighter to draw, and calmer to look at. */
+export function* buildSite(id, facing, M, lite, near_ = false) {
   seed = 1; const home = HOMES[id], kind = home.site, { side, front, back } = home.plot, X = home.W / 2 + side, F = home.D / 2 + front, B = -home.D / 2 - back, farm = kind === 'farm', sea = kind === 'sea';
   const root = new THREE.Group(), flat = new THREE.Group(), grow = new THREE.Group(); root.add(flat, grow);
   const g = new THREE.CircleGeometry(1500, 64); g.rotateX(-Math.PI / 2); { const uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i), p.getZ(i)); }
@@ -120,7 +121,7 @@ export function* buildSite(id, facing, M, lite) {
   if (farm) { for (let r = 0; r < 9; r++) for (let i = 0; i < 9; i++) for (const s of [-1, 1]) add(s * (X + 26 + i * 25), B + 20 + r * -26, 0.62); for (let i = 0; i < 12; i++) add(-X + 4 + i * (2 * X - 8) / 11, B - 16, 0.7); }
   scatter(grow, M, st, t); for (const [x, z, q] of t) planted.push(['tree', x, z, 24 * q, 9 * q]); yield;
   // horizon
-  const hz = []; for (let i = 0; i < (lite ? 60 : 100); i++) { const a0 = (i / (lite ? 60 : 100)) * 6.283, d = (two || kind === 'city' ? 470 : 330) + rnd() * 260, x = Math.cos(a0) * d * 1.2, z = Math.sin(a0) * d; if ((z > -60 && z < far + 40 && Math.abs(x) < step * 5) || (sea && z < 30)) continue; hz.push([x, z, 1.5 + rnd() * 1.3]); } if (hz.length) scatter(grow, M, treeStock(M, true, 22, 12), hz);
+  const hz = [], ringN = near_ ? (lite ? 110 : 210) : lite ? 60 : 100; for (let i = 0; i < ringN; i++) { const a0 = (i / ringN) * 6.283, d = (near_ ? 330 : two || kind === 'city' ? 470 : 330) + rnd() * (near_ ? 170 : 260), x = Math.cos(a0) * d * 1.2, z = Math.sin(a0) * d; if ((z > -60 && z < far + 40 && Math.abs(x) < step * 5) || (sea && z < 30)) continue; hz.push([x, z, 1.5 + rnd() * 1.3]); } if (hz.length) scatter(grow, M, treeStock(M, true, 22, 12), hz);
   if (farm) { const y = 0.1; plane(flat, M.field, -520, F + 40, -90, F + 420, y); plane(flat, M.field, -70, F + 60, 150, F + 420, y); plane(flat, M.field, -600, B - 420, -X - 270, F - 10, y); plane(flat, M.field, X + 270, B - 420, 700, F - 10, y); plane(flat, M.field, -X, B - 420, X, B - 40, y); }
   if (sea) { const shore = -hd - 96; plane(flat, M.sand, -900, shore - 40, 900, -hd - 24, 0.12); plane(flat, M.sea, -1500, -1500, 1500, shore, 0.2, true); for (const [d, w] of [[0, 2.4], [16, 1.6], [38, 1.2]]) { const q = new THREE.PlaneGeometry(1600, w, 260, 1), p = q.attributes.position; q.rotateX(-Math.PI / 2); for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * (0.6 + 0.6 * Math.sin(p.getX(i) * 0.05 + d)) + Math.sin(p.getX(i) * 0.021 + d) * 5 + Math.sin(p.getX(i) * 0.07) * 1.4); q.translate(0, 0.24 + d * 0.001, shore - d); flat.add(new THREE.Mesh(q, M.foam)); } }
   yield;
@@ -135,7 +136,7 @@ export function* buildSite(id, facing, M, lite) {
     flock.rotation.y = Math.PI / 2 - 0.25; movers.push((c) => { flock.visible = c < END; flock.position.set(-330 + 62 * c, 105 + 2.5 * c + Math.sin(c * 0.7) * 4, -140 + 17 * c); for (const [l, r, ph] of birds) { const a = Math.sin(c * 8.5 + ph) * 0.75; l.rotation.z = a; r.rotation.z = -a; } }); }
   yield;
   // ---------- the city beyond the gate ----------
-  { // skyline: near and tall in the city, a hazy line on the horizon elsewhere
+  if (!near_) { // skyline: near and tall in the city, a hazy line on the horizon elsewhere
     const sk = new Kit(), [n, d0, d1, h0, h1] = { city: [84, 330, 900, 120, 430], street: [70, 520, 1050, 90, 300], sea: [60, 480, 1050, 100, 340], estate: [44, 900, 1350, 110, 300], farm: [26, 1050, 1400, 100, 260] }[kind];
     for (let i = 0; i < n; i++) {
       const a0 = farm ? -0.5 - rnd() * 1.3 : rnd() * 6.283, d = d0 + rnd() * rnd() * (d1 - d0) + (i % 3) * 30, x = Math.cos(a0) * d * 1.25, z = Math.sin(a0) * d; if ((sea && z < 60) || (Math.abs(x) < step * 5 + 60 && z > 2 * B - 2 * F - 120 && z < far + F + 60)) continue;
@@ -145,7 +146,7 @@ export function* buildSite(id, facing, M, lite) {
     sk.build(M, grow).children.forEach((c) => { c.castShadow = false; });
   }
   yield;
-  if (!farm) { // the city around the community: blocks of four to seven storeys on a street grid, so the land beyond the wall is not an empty field
+  if (!farm && !near_) { // the city around the community: blocks of four to seven storeys on a street grid, so the land beyond the wall is not an empty field
     const mid = new Kit(), z0 = (two ? rowZ - F - 50 : B - 30), z1 = far + F + 50, pitch = kind === 'estate' ? 150 : 96, zMetro = two ? rowZ - F - 110 : sea ? far + hd + back + 70 : B - 150;
     for (let x = -1150; x <= 1150; x += pitch) for (let z = -1100; z <= 1250; z += pitch) {
       if ((Math.abs(x) < step * 4.7 + 70 && z > z0 - 40 && z < z1 + 40) || Math.abs(z - zMetro) < 60 || (sea && z < 70) || rnd() < (kind === 'estate' ? 0.55 : 0.12)) continue;
@@ -163,7 +164,7 @@ export function* buildSite(id, facing, M, lite) {
     [[false, 'paint2'], [true, 'paint3'], [false, 'paint4'], [true, 'paint2']].forEach(([suv, paint], i) => { if (!cars[i].length) return; const k2 = new Kit(); O.car(k2, suv, paint); copies(grow, M, k2, cars[i]); });
   }
   yield;
-  if (!farm) { // elevated metro line with a train on it
+  if (!farm && !near_) { // elevated metro line with a train on it
     const zM = two ? rowZ - F - 110 : sea ? far + hd + back + 70 : B - 150, mt = new Kit(), deck = 30;
     for (let x = -len - 300; x <= len + 300; x += 92) { mt.b('metro', 5.5, deck - 3, 7, x, 0, zM).box('metro', x - 4, deck - 3, zM - 11, x + 4, deck, zM + 11); }
     mt.box('metro', -len - 320, deck, zM - 13, len + 320, deck + 2.4, zM + 13).box('metro', -len - 320, deck + 2.4, zM - 13, len + 320, deck + 6, zM - 12.2).box('metro', -len - 320, deck + 2.4, zM + 12.2, len + 320, deck + 6, zM + 13);
@@ -171,7 +172,7 @@ export function* buildSite(id, facing, M, lite) {
     { const x0 = -60, st = 250; mt.box('metro', x0, deck + 2.4, zM - 26, x0 + st, deck + 3.4, zM + 26).box('tower', x0 + 6, deck + 3.4, zM - 25.5, x0 + st - 6, deck + 20, zM - 24.6).box('slab', x0 - 6, deck + 22, zM - 30, x0 + st + 6, deck + 24, zM + 30); for (let x = x0 + 10; x < x0 + st; x += 46) for (const d of [-27, 27]) mt.b('metro', 3, deck + 22, 3, x, 0, zM + d); }
     mt.build(M, grow).children.forEach((c) => { c.castShadow = false; });
   }
-  if (sea) { // a cable-stayed bridge across the bay
+  if (sea && !near_) { // a cable-stayed bridge across the bay
     const br = new Kit(), zB = -hd - 96 - 620, dk = 46; br.box('metro', -1700, dk, zB - 14, 1700, dk + 5, zB + 14);
     for (let x = -1650; x <= 1650; x += 150) br.b('metro', 9, dk, 12, x, 0, zB);
     for (const px of [-330, 330]) { for (const d of [-11, 11]) br.b('metro', 8, 310, 8, px, 0, zB + d * 1.4); br.b('metro', 10, 14, 44, px, 296, zB); for (let i = 1; i <= 9; i++) for (const sd of [-1, 1]) { const run = i * 30, top = 290 - i * 7 - dk - 5, l = Math.hypot(run, top), g = new THREE.BoxGeometry(l, 0.9, 0.9); g.rotateZ(sd * -Math.atan2(top, run)); br.geo('white', g, px + sd * run / 2, dk + 5 + top / 2, zB); } }
