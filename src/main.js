@@ -14,7 +14,7 @@ const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [..
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, coarse = matchMedia('(pointer: coarse)').matches, query = new URLSearchParams(location.search), saving = !!navigator.connection?.saveData;
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), span = (t, a, b) => clamp((t - a) / (b - a)), smooth = (t) => t * t * (3 - 2 * t), num = (n) => Math.round(n).toLocaleString('en-IN');
 const COLOUR = { ideal: '#8fc3a4', ok: '#e5c877', compromise: '#e39a83' }, WORD = { ideal: 'Ideal', ok: 'Accepted', compromise: 'Compromise' };
-const small = () => innerWidth <= 860 || innerWidth / innerHeight < 0.8, shape = () => (innerWidth / innerHeight < 0.8 ? 'tall' : 'wide');
+const small = () => (innerWidth <= 860 && !(innerHeight <= 520 && innerWidth > innerHeight)) || innerWidth / innerHeight < 0.8, shape = () => (innerWidth / innerHeight < 0.8 ? 'tall' : 'wide');
 
 const ui = { home: HOMES[query.get('home')] ? query.get('home') : 'garden', facing: 'E', floor: 'all', room: null, vfloor: 'ground', vkey: null, wmode: 'wall', open: 0.7, inRoom: 'ground:living', turn: 0 };
 const home = () => HOMES[ui.home], top = () => home().floors.length, pics = () => PICTURES[ui.home] ?? {}, runs = () => pics().runs ?? {};
@@ -25,7 +25,7 @@ let cams = {}, dirty = true, box = { x: 0, y: 0, w: 1, h: 1 }, now = null, last 
 frames.onchange(() => { dirty = true; });
 /** Where the studio pictures sit: beside the words on a wide window, above them on a narrow one. */
 function place() {
-  const W = innerWidth, H = innerHeight, w = small() ? Math.min(W * 1.2, H * 0.62) : Math.min(H * 1.3, W * 0.76), h = w * 0.75, cx = small() ? W / 2 : Math.max(W * 0.64, W - w * 0.47), cy = small() ? Math.max(h * 0.44 + 40, H * 0.32) : H * 0.52;
+  const W = innerWidth, H = innerHeight, w = small() ? Math.min(W * 1.08, H * 0.54) : Math.min(H * 1.3, W * 0.72), h = w * 0.75, cx = small() ? W / 2 : Math.max(W * 0.64, W - w * 0.47), cy = small() ? Math.max(h * 0.42 + 56, H * 0.28) : H * 0.52;
   box = { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w: Math.round(w), h: Math.round(h) }; Object.assign(model.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }); dirty = true;
 }
 const cam = (set, i, facing = 'E') => (cams[facing] ??= shots(home(), facing).reduce((o, s) => ((o[s.set] ??= []).push(s.cam), o), {}))[set]?.[i];
@@ -116,7 +116,7 @@ function showLabels(kind, scene) { // room names and measurements, upright, over
     labels.sort((a, b) => (b[3] ?? 0) - (a[3] ?? 0)); $('#labels').innerHTML = labels.map(([h, k]) => `<span class="${k}">${h}</span>`).join(''); spanOf = $$('#labels span'); sizeOf = spanOf.map((n) => [n.offsetWidth, n.offsetHeight]);
   }
   // Where two names would touch, the one for the larger or chosen room stays.
-  const kept = []; spanOf.forEach((n, i) => { const p = project(c, labels[i][2], box), [w, h] = sizeOf[i], r = [p.x - w / 2, p.y - h / 2, p.x + w / 2, p.y + h / 2], hit = (small() && r[3] > innerHeight * 0.485) || kept.some((q) => r[0] < q[2] + 2 && r[2] > q[0] - 2 && r[1] < q[3] + 2 && r[3] > q[1] - 2); if (!hit) kept.push(r); n.style.visibility = hit ? 'hidden' : ''; n.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)`; });
+  const kept = []; spanOf.forEach((n, i) => { const p = project(c, labels[i][2], box), [w, h] = sizeOf[i], r = [p.x - w / 2, p.y - h / 2, p.x + w / 2, p.y + h / 2], hit = (small() && r[3] > innerHeight * 0.47) || kept.some((q) => r[0] < q[2] + 2 && r[2] > q[0] - 2 && r[1] < q[3] + 2 && r[3] > q[1] - 2); if (!hit) kept.push(r); n.style.visibility = hit ? 'hidden' : ''; n.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)`; });
 }
 let shownRoom = '';
 function showRoom3(key) { // one room at a time, each dissolving into the next
@@ -130,6 +130,20 @@ let waiting = false;
 function draw(y) {
   const w = where(y), scene = PLAIN.includes(w.id) ? {} : SCENES[w.id](w.t), blank = PLAIN.includes(w.id) && y > tops[w.k] - 2; keep = w; now = scene;
   if (w.id !== current) { current = w.id; sections.forEach((s) => s.classList.toggle('on', s.id === current)); for (const n of $$('header nav a')) n.toggleAttribute('aria-current', n.hash === `#${current}` || (n.hash === '#land' && ['plan', 'walls-rise', 'first', 'elevation'].includes(current)) || (n.hash === '#interiors' && current === 'enter')); fetchFor(w.k); }
+  if (small()) {
+    for (const s of sections) {
+      if (s.hidden || s.id === 'hero' || PLAIN.includes(s.id)) continue;
+      const boxEl = s.querySelector('.panel, .say');
+      if (!boxEl) continue;
+      const b = s.getBoundingClientRect().bottom;
+      boxEl.style.opacity = b < vh ? String(clamp((b - vh * 0.88) / (vh * 0.12))) : '';
+    }
+  } else {
+    for (const s of sections) {
+      const boxEl = s.querySelector('.panel, .say');
+      if (boxEl && boxEl.style.opacity) boxEl.style.opacity = '';
+    }
+  }
   const ev = scene.evening ?? 0, e = $('#evening'); e.style.opacity = ev; e.style.visibility = ev ? '' : 'hidden'; $('.hero').style.opacity = w.k ? 0 : 1 - span(w.t, 0.34, 0.56); if (ev && !reduced) $('#word').style.translate = `0 ${(-14 * (scene.push ?? 0)).toFixed(2)}vh`; if (ev && !reduced) e.style.transform = `scale(${1 + 0.05 * (scene.push ?? 0)})`;
   if (!blank) { showRoom3(scene.room); const inDoor = showDoor(scene.door), state = show(scene.model); waiting = state === 'wait'; model.classList.toggle('turns', !!scene.turns || !!scene.taps); model.classList.toggle('still', !scene.turns); showSheet(waiting && !scene.sheet?.drawn ? null : scene.sheet); showLabels(scene.labels, scene); if (state === 'fading') dirty = true; photo(ev > 0.45 || inDoor || (!!scene.room && w.t > 0)); } else photo(false);
   document.body.classList.toggle('at-hero', w.k === 0); document.body.classList.toggle('solid', !document.body.classList.contains('on-photo') && y > 40);
